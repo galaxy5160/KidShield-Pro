@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/kidshield_background_dark"
+    android:gravity="center"
+    android:orientation="vertical"
+    android:padding="24dp">
+
+    <ImageView
+        android:layout_width="96dp"
+        android:layout_height="96dp"
+        android:src="@android:drawable/ic_lock_lock"
+        android:tint="@color/kidshield_danger" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="20dp"
+        android:text="Tamper Protection"
+        android:textColor="@color/kidshield_text_primary"
+        android:textSize="26sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:gravity="center"
+        android:text="Enter the Parent PIN to modify KidShield protection settings."
+        android:textColor="@color/kidshield_text_secondary"
+        android:textSize="15sp" />
+
+    <EditText
+        android:id="@+id/editText_pin"
+        android:layout_width="220dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        android:background="@color/kidshield_surface_dark"
+        android:gravity="center"
+        android:hint="Parent PIN"
+        android:inputType="numberPassword"
+        android:padding="14dp"
+        android:textColor="@color/kidshield_text_primary"
+        android:textColorHint="@color/kidshield_text_secondary"
+        android:textSize="20sp" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/button_verify_pin"
+        android:layout_width="220dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:text="Unlock Settings" />
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/button_go_home"
+        style="@style/Widget.Material3.Button.OutlinedButton"
+        android:layout_width="220dp"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="Go Home" />
+</LinearLayout>

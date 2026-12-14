@@ -15,6 +15,7 @@ googleid = "1.1.1"
 firebaseDatabase = "22.0.0"
 playServicesLocation = "21.3.0"
 playServicesMaps = "19.2.0"
+streamWebrtc = "1.3.10"
 
 [libraries]
 junit = { group = "junit", name = "junit", version.ref = "junit" }
@@ -31,6 +32,7 @@ googleid = { group = "com.google.android.libraries.identity.googleid", name = "g
 firebase-database = { group = "com.google.firebase", name = "firebase-database", version.ref = "firebaseDatabase" }
 play-services-location = { group = "com.google.android.gms", name = "play-services-location", version.ref = "playServicesLocation" }
 play-services-maps = { group = "com.google.android.gms", name = "play-services-maps", version.ref = "playServicesMaps" }
+stream-webrtc = { group = "io.getstream", name = "stream-webrtc-android", version.ref = "streamWebrtc" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

@@ -9,20 +9,35 @@ KidShield is a powerful, open-source parental control solution designed for Andr
 
 ## ✨ Features
 
-* **Real-time Location Tracking**
-  Receive frequent location updates and visualize the child's position on an interactive map.
+* **Real-time Location Tracking & History**
+  Receive frequent location updates, visualize the child's position and movement trail on an interactive map.
 
-* **App Blocker**
-  View and remotely block/unblock installed applications on the child's device.
+* **Geofencing (Safe Zones)**
+  Create custom circular safe zones on the map and receive instant entry/exit alerts.
+
+* **Screen Time Limits, App Usage & Downtime**
+  Monitor daily screen time and per-app usage, set daily limits, schedule bedtime/study downtime, and lock the device remotely anytime.
+
+* **App Blocker & New App Install Alerts**
+  View and remotely block/unblock installed applications on the child's device, plus get alerted whenever a new app is installed or removed.
+
+* **Web & Content Filtering (Local DNS VPN)**
+  Built-in local `VpnService` DNS filter with Cloudflare Family DNS (`1.1.1.3`), custom domain blocklist/whitelist, strict whitelist-only mode, and browsing history logs.
+
+* **Notification Sync & Social Content Keyword Alerts**
+  Syncs app notifications and automatically flags dangerous or custom watchlist keywords (e.g., WhatsApp/Instagram/SMS notifications).
+
+* **Remote Live Monitoring (WebRTC)**
+  Peer-to-peer live Front/Back Camera streaming, One-Way Ambient Audio, and Live Screen Mirroring via WebRTC + Firebase signaling.
+
+* **Uninstall & Tamper Protection**
+  PIN-protected Device Admin and Accessibility guard that blocks unauthorized uninstallation or force-stopping and alerts the parent immediately.
 
 * **Call & SMS Log Monitoring**
   Securely access communication logs to stay informed.
 
-* **Persistent Background Service**
-  Runs as a foreground service that resists termination by the system or user.
-
-* **Auto-Restart on Boot**
-  Ensures the monitoring service restarts automatically after device reboot.
+* **Persistent Background Service & Auto-Restart on Boot**
+  Runs as a foreground service and restarts automatically after device reboot.
 
 ---
 

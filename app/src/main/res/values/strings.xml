@@ -1,4 +1,5 @@
 <resources>
     <string name="app_name">KidShield</string>
-    <string name="accessibility_service_description">KidShield uses this service to monitor which app is currently open, allowing it to block apps selected by the parent for your safety.</string>
+    <string name="accessibility_service_description">KidShield uses this service to monitor which app is currently open and protect against unauthorized uninstallation for child safety.</string>
+    <string name="notification_listener_description">KidShield uses this service to sync notifications and detect unsafe content alerts for parents.</string>
 </resources>

@@ -84,6 +84,18 @@
                 android:id="@+id/permission_accessibility"
                 layout="@layout/item_permission" />
 
+            <include
+                android:id="@+id/permission_notification_listener"
+                layout="@layout/item_permission" />
+
+            <include
+                android:id="@+id/permission_camera_mic"
+                layout="@layout/item_permission" />
+
+            <include
+                android:id="@+id/permission_vpn_filter"
+                layout="@layout/item_permission" />
+
         </LinearLayout>
 
         <com.google.android.material.button.MaterialButton

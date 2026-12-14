@@ -5,8 +5,11 @@ import android.annotation.SuppressLint;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.app.PendingIntent;
 import android.app.Service;
+import android.app.admin.DevicePolicyManager;
 import android.content.BroadcastReceiver;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -14,8 +17,12 @@ import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.database.Cursor;
+import android.location.Location;
+import android.net.ConnectivityManager;
+import android.net.NetworkCapabilities;
+import android.net.VpnService;
+import android.os.BatteryManager;
 import android.os.Build;
-import android.os.Handler;
 import android.os.IBinder;
 import android.provider.CallLog;
 import android.provider.Telephony;
@@ -27,6 +34,9 @@ import androidx.core.app.ActivityCompat;
 import androidx.core.app.NotificationCompat;
 
 import com.google.android.gms.location.FusedLocationProviderClient;
+import com.google.android.gms.location.Geofence;
+import com.google.android.gms.location.GeofencingClient;
+import com.google.android.gms.location.GeofencingRequest;
 import com.google.android.gms.location.LocationServices;
 import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
@@ -36,14 +46,24 @@ import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.FirebaseDatabase;
 import com.google.firebase.database.ValueEventListener;
 import com.yousafdev.KidShield.Activities.BlockedScreenActivity;
+import com.yousafdev.KidShield.Models.AppUsageEntry;
+import com.yousafdev.KidShield.Models.GeofenceZone;
+import com.yousafdev.KidShield.Models.ScreenTimeRule;
 import com.yousafdev.KidShield.R;
+import com.yousafdev.KidShield.Utils.AlertReporter;
+import com.yousafdev.KidShield.Utils.GeofenceBroadcastReceiver;
+import com.yousafdev.KidShield.Utils.KidPrefs;
+import com.yousafdev.KidShield.Utils.MyDeviceAdminReceiver;
+import com.yousafdev.KidShield.Utils.UsageStatsHelper;
 
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 public class MonitoringService extends Service {
 
@@ -54,12 +74,20 @@ public class MonitoringService extends Service {
     public static final String ACTION_SYNC_DATA = "com.yousafdev.KidShield.ACTION_SYNC_DATA";
 
     private FusedLocationProviderClient fusedLocationClient;
+    private GeofencingClient geofencingClient;
     private DatabaseReference databaseReference;
     private FirebaseUser currentUser;
 
-    private HashSet<String> blockedApps = new HashSet<>();
+    private final HashSet<String> blockedApps = new HashSet<>();
+    private final Map<String, Long> appLimitsMinutes = new HashMap<>();
+    private final List<GeofenceZone> geofenceZones = new ArrayList<>();
+    private ScreenTimeRule screenTimeRule = new ScreenTimeRule(0, false, "22:00", "06:30", false, true);
+
     private String lastForegroundApp = "";
     private AppEventReceiver appEventReceiver;
+    private double lastSavedLat = Double.NaN;
+    private double lastSavedLon = Double.NaN;
+    private long lastHistorySaveMs = 0L;
 
     @Override
     public void onCreate() {
@@ -67,6 +95,7 @@ public class MonitoringService extends Service {
         Log.d(TAG, "Service Created");
 
         fusedLocationClient = LocationServices.getFusedLocationProviderClient(this);
+        geofencingClient = LocationServices.getGeofencingClient(this);
         currentUser = FirebaseAuth.getInstance().getCurrentUser();
 
         if (currentUser == null) {
@@ -79,15 +108,23 @@ public class MonitoringService extends Service {
                 .child(currentUser.getUid());
 
         listenForBlockedApps();
+        listenForScreenTimeRules();
+        listenForGeofences();
+        listenForRemoteCommands();
+        listenForWebFilterToggle();
+        listenForParentPin();
 
         appEventReceiver = new AppEventReceiver();
         IntentFilter filter = new IntentFilter(AppAccessibilityService.ACTION_FOREGROUND_APP);
-        registerReceiver(appEventReceiver, filter, RECEIVER_EXPORTED);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(appEventReceiver, filter, RECEIVER_EXPORTED);
+        } else {
+            registerReceiver(appEventReceiver, filter);
+        }
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        Log.d(TAG, "Service Started");
         createNotificationChannel();
 
         Notification notification = new NotificationCompat.Builder(this, CHANNEL_ID)
@@ -107,7 +144,6 @@ public class MonitoringService extends Service {
         }
 
         if (intent != null && ACTION_SYNC_DATA.equals(intent.getAction())) {
-            Log.d(TAG, "Received data sync request from AlarmManager.");
             performDataSync();
         }
 
@@ -115,8 +151,9 @@ public class MonitoringService extends Service {
     }
 
     private void performDataSync() {
-        Log.d(TAG, "Performing background data sync...");
         fetchAndUploadLocation();
+        fetchAndUploadDeviceStatus();
+        fetchAndUploadAppUsage();
         fetchAndUploadCallLogs();
         fetchAndUploadSmsLogs();
         fetchAndUploadInstalledApps();
@@ -128,29 +165,293 @@ public class MonitoringService extends Service {
             public void onDataChange(@NonNull DataSnapshot dataSnapshot) {
                 blockedApps.clear();
                 for (DataSnapshot snapshot : dataSnapshot.getChildren()) {
-                    if (Boolean.TRUE.equals(snapshot.getValue(Boolean.class))) {
+                    if (Boolean.TRUE.equals(snapshot.getValue(Boolean.class)) && snapshot.getKey() != null) {
                         blockedApps.add(snapshot.getKey().replace("_", "."));
                     }
                 }
-                Log.d(TAG, "Blocked apps list updated: " + blockedApps.toString());
             }
 
             @Override
-            public void onCancelled(@NonNull DatabaseError databaseError) {
-                Log.e(TAG, "Failed to listen for blocked apps", databaseError.toException());
-            }
+            public void onCancelled(@NonNull DatabaseError databaseError) {}
         });
     }
 
-    private void checkForegroundApp(String currentApp) {
-        if (!currentApp.equals(lastForegroundApp) && blockedApps.contains(currentApp)) {
-            Log.d(TAG, "Blocked app detected in foreground: " + currentApp);
+    private void listenForScreenTimeRules() {
+        databaseReference.child("screen_time_rules").addValueEventListener(new ValueEventListener() {
+            @Override
+            public void onDataChange(@NonNull DataSnapshot snapshot) {
+                ScreenTimeRule rule = snapshot.getValue(ScreenTimeRule.class);
+                if (rule != null) {
+                    screenTimeRule = rule;
+                    KidPrefs.setUninstallProtectionEnabled(MonitoringService.this, rule.uninstallProtection);
+                    if (rule.remoteLockNow) {
+                        lockDeviceNow();
+                    }
+                }
+            }
 
-            Intent intent = new Intent(getApplicationContext(), BlockedScreenActivity.class);
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
-            startActivity(intent);
+            @Override
+            public void onCancelled(@NonNull DatabaseError error) {}
+        });
+
+        databaseReference.child("app_limits").addValueEventListener(new ValueEventListener() {
+            @Override
+            public void onDataChange(@NonNull DataSnapshot snapshot) {
+                appLimitsMinutes.clear();
+                for (DataSnapshot child : snapshot.getChildren()) {
+                    Long limit = child.getValue(Long.class);
+                    if (child.getKey() != null && limit != null && limit > 0) {
+                        appLimitsMinutes.put(child.getKey().replace("_", "."), limit);
+                    }
+                }
+            }
+
+            @Override
+            public void onCancelled(@NonNull DatabaseError error) {}
+        });
+    }
+
+    private void listenForParentPin() {
+        databaseReference.child("parent_pin").addValueEventListener(new ValueEventListener() {
+            @Override
+            public void onDataChange(@NonNull DataSnapshot snapshot) {
+                String pin = snapshot.getValue(String.class);
+                if (pin != null && !pin.trim().isEmpty()) {
+                    KidPrefs.setParentPin(MonitoringService.this, pin);
+                }
+            }
+
+            @Override
+            public void onCancelled(@NonNull DatabaseError error) {}
+        });
+    }
+
+    private void listenForGeofences() {
+        databaseReference.child("geofences").addValueEventListener(new ValueEventListener() {
+            @Override
+            public void onDataChange(@NonNull DataSnapshot snapshot) {
+                geofenceZones.clear();
+                for (DataSnapshot child : snapshot.getChildren()) {
+                    GeofenceZone zone = child.getValue(GeofenceZone.class);
+                    if (zone != null && zone.enabled) {
+                        if (zone.id == null) zone.id = child.getKey();
+                        geofenceZones.add(zone);
+                    }
+                }
+                registerAndroidGeofences();
+            }
+
+            @Override
+            public void onCancelled(@NonNull DatabaseError error) {}
+        });
+    }
+
+    @SuppressLint("MissingPermission")
+    private void registerAndroidGeofences() {
+        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            return;
         }
+        Intent intent = new Intent(this, GeofenceBroadcastReceiver.class);
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? PendingIntent.FLAG_MUTABLE : 0);
+        PendingIntent pi = PendingIntent.getBroadcast(this, 101, intent, flags);
+
+        geofencingClient.removeGeofences(pi);
+        if (geofenceZones.isEmpty()) return;
+
+        List<Geofence> list = new ArrayList<>();
+        for (GeofenceZone zone : geofenceZones) {
+            String reqId = zone.name != null ? zone.name : zone.id;
+            list.add(new Geofence.Builder()
+                    .setRequestId(reqId)
+                    .setCircularRegion(zone.latitude, zone.longitude, Math.max(50f, zone.radiusMeters))
+                    .setExpirationDuration(Geofence.NEVER_EXPIRE)
+                    .setTransitionTypes(Geofence.GEOFENCE_TRANSITION_ENTER | Geofence.GEOFENCE_TRANSITION_EXIT)
+                    .build());
+        }
+        GeofencingRequest request = new GeofencingRequest.Builder()
+                .setInitialTrigger(GeofencingRequest.INITIAL_TRIGGER_ENTER)
+                .addGeofences(list)
+                .build();
+        geofencingClient.addGeofences(request, pi);
+    }
+
+    private void listenForWebFilterToggle() {
+        databaseReference.child("web_filter").child("enabled").addValueEventListener(new ValueEventListener() {
+            @Override
+            public void onDataChange(@NonNull DataSnapshot snapshot) {
+                boolean enabled = Boolean.TRUE.equals(snapshot.getValue(Boolean.class));
+                KidPrefs.setVpnEnabled(MonitoringService.this, enabled);
+                if (enabled) {
+                    if (VpnService.prepare(MonitoringService.this) == null) {
+                        Intent vpnIntent = new Intent(MonitoringService.this, DnsFilterVpnService.class);
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                            startForegroundService(vpnIntent);
+                        } else {
+                            startService(vpnIntent);
+                        }
+                    }
+                } else {
+                    Intent stopIntent = new Intent(MonitoringService.this, DnsFilterVpnService.class);
+                    stopIntent.setAction(DnsFilterVpnService.ACTION_STOP);
+                    startService(stopIntent);
+                }
+            }
+
+            @Override
+            public void onCancelled(@NonNull DatabaseError error) {}
+        });
+    }
+
+    private void listenForRemoteCommands() {
+        databaseReference.child("remote_command").addValueEventListener(new ValueEventListener() {
+            @Override
+            public void onDataChange(@NonNull DataSnapshot snapshot) {
+                String cmd = snapshot.child("action").getValue(String.class);
+                if (cmd == null) return;
+                Intent svc = new Intent(MonitoringService.this, RemoteStreamService.class);
+                svc.putExtra(RemoteStreamService.EXTRA_MODE, cmd);
+                if (RemoteStreamService.MODE_STOP.equals(cmd)) {
+                    startService(svc);
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    startForegroundService(svc);
+                } else {
+                    startService(svc);
+                }
+            }
+
+            @Override
+            public void onCancelled(@NonNull DatabaseError error) {}
+        });
+    }
+
+    private void lockDeviceNow() {
+        try {
+            DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(Context.DEVICE_POLICY_SERVICE);
+            ComponentName admin = new ComponentName(this, MyDeviceAdminReceiver.class);
+            if (dpm != null && dpm.isAdminActive(admin)) {
+                dpm.lockNow();
+            }
+            launchBlockedScreen("Device Locked", "This device has been locked by your parent.");
+        } catch (Exception e) {
+            Log.w(TAG, "Unable to lock screen", e);
+        }
+    }
+
+    private void checkForegroundApp(String currentApp) {
+        if (currentApp.equals(getPackageName())) {
+            lastForegroundApp = currentApp;
+            return;
+        }
+        // Always allow launcher so user isn't stuck in a loop when going home
+        if (isLauncherPackage(currentApp)) {
+            lastForegroundApp = currentApp;
+            return;
+        }
+
+        if (screenTimeRule.remoteLockNow) {
+            launchBlockedScreen("Device Locked", "Your parent has locked this device.");
+            lastForegroundApp = currentApp;
+            return;
+        }
+
+        if (screenTimeRule.downtimeEnabled
+                && UsageStatsHelper.isWithinDowntime(screenTimeRule.downtimeStart, screenTimeRule.downtimeEnd)) {
+            launchBlockedScreen("Downtime Active", "Screen time is paused during scheduled downtime ("
+                    + screenTimeRule.downtimeStart + " - " + screenTimeRule.downtimeEnd + ").");
+            lastForegroundApp = currentApp;
+            return;
+        }
+
+        if (!currentApp.equals(lastForegroundApp) && blockedApps.contains(currentApp)) {
+            launchBlockedScreen("App Blocked", "This app has been blocked by your parent.");
+            lastForegroundApp = currentApp;
+            return;
+        }
+
+        Map<String, Long> usageMap = UsageStatsHelper.getTodayUsageMinutes(this);
+        if (screenTimeRule.dailyLimitMinutes > 0) {
+            long totalUsed = UsageStatsHelper.getTotalMinutes(usageMap);
+            if (totalUsed >= screenTimeRule.dailyLimitMinutes) {
+                launchBlockedScreen("Daily Limit Reached", "You have reached your daily limit of "
+                        + screenTimeRule.dailyLimitMinutes + " minutes.");
+                lastForegroundApp = currentApp;
+                return;
+            }
+        }
+
+        Long appLimit = appLimitsMinutes.get(currentApp);
+        if (appLimit != null && appLimit > 0) {
+            long appUsed = usageMap.containsKey(currentApp) ? usageMap.get(currentApp) : 0L;
+            if (appUsed >= appLimit) {
+                launchBlockedScreen("App Time Limit", "Daily limit of " + appLimit + " min reached for this app.");
+                lastForegroundApp = currentApp;
+                return;
+            }
+        }
+
         lastForegroundApp = currentApp;
+    }
+
+    private boolean isLauncherPackage(String pkg) {
+        Intent intent = new Intent(Intent.ACTION_MAIN);
+        intent.addCategory(Intent.CATEGORY_HOME);
+        PackageManager pm = getPackageManager();
+        if (pm.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY) != null) {
+            String launcher = pm.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY).activityInfo.packageName;
+            return pkg.equals(launcher);
+        }
+        return false;
+    }
+
+    private void launchBlockedScreen(String title, String message) {
+        Intent intent = new Intent(getApplicationContext(), BlockedScreenActivity.class);
+        intent.putExtra(BlockedScreenActivity.EXTRA_BLOCK_TITLE, title);
+        intent.putExtra(BlockedScreenActivity.EXTRA_BLOCK_REASON, message);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        startActivity(intent);
+    }
+
+    private void fetchAndUploadAppUsage() {
+        Map<String, Long> usageMap = UsageStatsHelper.getTodayUsageMinutes(this);
+        long total = UsageStatsHelper.getTotalMinutes(usageMap);
+        databaseReference.child("data/daily_screen_time").setValue(total);
+
+        PackageManager pm = getPackageManager();
+        DatabaseReference usageRef = databaseReference.child("data/app_usage");
+        usageRef.removeValue();
+        for (Map.Entry<String, Long> e : usageMap.entrySet()) {
+            String pkg = e.getKey();
+            String label = pkg;
+            try {
+                label = pm.getApplicationInfo(pkg, 0).loadLabel(pm).toString();
+            } catch (Exception ignored) {}
+            long limit = appLimitsMinutes.containsKey(pkg) ? appLimitsMinutes.get(pkg) : 0L;
+            usageRef.child(pkg.replace(".", "_")).setValue(new AppUsageEntry(pkg, label, e.getValue(), limit));
+        }
+    }
+
+    private void fetchAndUploadDeviceStatus() {
+        BatteryManager bm = (BatteryManager) getSystemService(Context.BATTERY_SERVICE);
+        int batteryPct = bm != null ? bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) : -1;
+        boolean charging = bm != null && bm.isCharging();
+        String network = getNetworkType();
+
+        HashMap<String, Object> status = new HashMap<>();
+        status.put("batteryLevel", batteryPct);
+        status.put("isCharging", charging);
+        status.put("networkType", network);
+        status.put("timestamp", System.currentTimeMillis());
+        databaseReference.child("data/device_status").setValue(status);
+    }
+
+    private String getNetworkType() {
+        ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (cm == null || cm.getActiveNetwork() == null) return "Offline";
+        NetworkCapabilities caps = cm.getNetworkCapabilities(cm.getActiveNetwork());
+        if (caps == null) return "Offline";
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) return "Wi-Fi";
+        if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)) return "Mobile Data";
+        return "Connected";
     }
 
     private void fetchAndUploadInstalledApps() {
@@ -161,55 +462,78 @@ public class MonitoringService extends Service {
 
         for (ApplicationInfo app : apps) {
             if (pm.getLaunchIntentForPackage(app.packageName) != null) {
-                if(app.packageName.equals(getPackageName())) {
-                    continue;
-                }
-
+                if (app.packageName.equals(getPackageName())) continue;
                 String appName = app.loadLabel(pm).toString();
                 String packageName = app.packageName;
-
                 HashMap<String, String> appData = new HashMap<>();
                 appData.put("appName", appName);
                 appData.put("packageName", packageName);
-
                 appsRef.child(packageName.replace(".", "_")).setValue(appData);
             }
         }
     }
 
-
     @SuppressLint("MissingPermission")
     private void fetchAndUploadLocation() {
         if (ActivityCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            Log.w(TAG, "Location permission not granted.");
             return;
         }
-        fusedLocationClient.getLastLocation()
-                .addOnSuccessListener(location -> {
-                    if (location != null) {
-                        HashMap<String, Object> locationData = new HashMap<>();
-                        locationData.put("latitude", location.getLatitude());
-                        locationData.put("longitude", location.getLongitude());
-                        locationData.put("timestamp", System.currentTimeMillis());
-                        databaseReference.child("data/location").setValue(locationData);
-                        Log.d(TAG, "Location uploaded: " + location.getLatitude() + ", " + location.getLongitude());
-                    } else {
-                        Log.w(TAG, "Failed to get location.");
-                    }
-                })
-                .addOnFailureListener(e -> Log.e(TAG, "Error getting location", e));
+        fusedLocationClient.getLastLocation().addOnSuccessListener(location -> {
+            if (location == null) return;
+            long now = System.currentTimeMillis();
+            HashMap<String, Object> locationData = new HashMap<>();
+            locationData.put("latitude", location.getLatitude());
+            locationData.put("longitude", location.getLongitude());
+            locationData.put("timestamp", now);
+            databaseReference.child("data/location").setValue(locationData);
+
+            // Save location history if moved > 40m or > 10 min elapsed
+            float[] dist = new float[1];
+            boolean movedEnough = Double.isNaN(lastSavedLat);
+            if (!movedEnough) {
+                Location.distanceBetween(lastSavedLat, lastSavedLon, location.getLatitude(), location.getLongitude(), dist);
+                movedEnough = dist[0] >= 40f || (now - lastHistorySaveMs) >= 600_000L;
+            }
+            if (movedEnough) {
+                lastSavedLat = location.getLatitude();
+                lastSavedLon = location.getLongitude();
+                lastHistorySaveMs = now;
+                databaseReference.child("data/location_history").push().setValue(locationData);
+            }
+
+            evaluateGeofenceZones(location);
+        });
+    }
+
+    private void evaluateGeofenceZones(Location location) {
+        float[] results = new float[1];
+        for (GeofenceZone zone : geofenceZones) {
+            Location.distanceBetween(location.getLatitude(), location.getLongitude(), zone.latitude, zone.longitude, results);
+            boolean inside = results[0] <= zone.radiusMeters;
+            String key = zone.id != null ? zone.id : zone.name;
+            Boolean prevInside = KidPrefs.getLastZoneInside(this, key);
+            if (prevInside != null && prevInside != inside) {
+                String zName = zone.name != null ? zone.name : "Safe Zone";
+                if (inside) {
+                    AlertReporter.sendAlert("GEOFENCE", "Entered Safe Zone", "Child entered " + zName, "INFO");
+                } else {
+                    AlertReporter.sendAlert("GEOFENCE", "Exited Safe Zone", "Child left " + zName, "HIGH");
+                }
+            }
+            KidPrefs.setLastZoneInside(this, key, inside);
+        }
     }
 
     private void fetchAndUploadCallLogs() {
+        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
         DatabaseReference callLogsRef = databaseReference.child("data/call_logs");
         callLogsRef.removeValue();
-
         try (Cursor cursor = getContentResolver().query(CallLog.Calls.CONTENT_URI, null, null, null, CallLog.Calls.DATE + " DESC")) {
             if (cursor == null) return;
-
             int count = 0;
-            final int MAX_LOGS = 20;
-            while (cursor.moveToNext() && count < MAX_LOGS) {
+            while (cursor.moveToNext() && count < 20) {
                 @SuppressLint("Range") String number = cursor.getString(cursor.getColumnIndex(CallLog.Calls.NUMBER));
                 @SuppressLint("Range") long date = cursor.getLong(cursor.getColumnIndex(CallLog.Calls.DATE));
                 @SuppressLint("Range") int duration = cursor.getInt(cursor.getColumnIndex(CallLog.Calls.DURATION));
@@ -220,26 +544,24 @@ public class MonitoringService extends Service {
                 callData.put("date", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(new Date(date)));
                 callData.put("duration_seconds", duration);
                 callData.put("type", getCallType(type));
-
                 callLogsRef.push().setValue(callData);
                 count++;
             }
-            Log.d(TAG, "Uploaded " + count + " call logs.");
         } catch (Exception e) {
             Log.e(TAG, "Error fetching call logs", e);
         }
     }
 
     private void fetchAndUploadSmsLogs() {
+        if (ActivityCompat.checkSelfPermission(this, Manifest.permission.READ_SMS) != PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
         DatabaseReference smsLogsRef = databaseReference.child("data/sms_logs");
         smsLogsRef.removeValue();
-
         try (Cursor cursor = getContentResolver().query(Telephony.Sms.CONTENT_URI, null, null, null, Telephony.Sms.DATE + " DESC")) {
             if (cursor == null) return;
-
             int count = 0;
-            final int MAX_LOGS = 20;
-            while (cursor.moveToNext() && count < MAX_LOGS) {
+            while (cursor.moveToNext() && count < 20) {
                 @SuppressLint("Range") String address = cursor.getString(cursor.getColumnIndex(Telephony.Sms.ADDRESS));
                 @SuppressLint("Range") String body = cursor.getString(cursor.getColumnIndex(Telephony.Sms.BODY));
                 @SuppressLint("Range") long date = cursor.getLong(cursor.getColumnIndex(Telephony.Sms.DATE));
@@ -250,16 +572,13 @@ public class MonitoringService extends Service {
                 smsData.put("body", body);
                 smsData.put("date", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(new Date(date)));
                 smsData.put("type", getSmsType(type));
-
                 smsLogsRef.push().setValue(smsData);
                 count++;
             }
-            Log.d(TAG, "Uploaded " + count + " SMS logs.");
         } catch (Exception e) {
             Log.e(TAG, "Error fetching SMS logs", e);
         }
     }
-
 
     private String getCallType(int type) {
         switch (type) {
@@ -284,25 +603,20 @@ public class MonitoringService extends Service {
         }
     }
 
-
     @Override
     public void onDestroy() {
         super.onDestroy();
-        Log.d(TAG, "Service Destroyed");
-        unregisterReceiver(appEventReceiver);
+        try {
+            unregisterReceiver(appEventReceiver);
+        } catch (Exception ignored) {}
     }
 
     private void createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel serviceChannel = new NotificationChannel(
-                    CHANNEL_ID,
-                    "KidShield Service Channel",
-                    NotificationManager.IMPORTANCE_DEFAULT
-            );
+                    CHANNEL_ID, "KidShield Service Channel", NotificationManager.IMPORTANCE_DEFAULT);
             NotificationManager manager = getSystemService(NotificationManager.class);
-            if (manager != null) {
-                manager.createNotificationChannel(serviceChannel);
-            }
+            if (manager != null) manager.createNotificationChannel(serviceChannel);
         }
     }
 

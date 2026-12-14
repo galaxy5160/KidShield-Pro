@@ -8,25 +8,30 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.net.VpnService;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
 import android.provider.Settings;
-import android.text.TextUtils;
 import android.view.View;
 import android.view.accessibility.AccessibilityManager;
 import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.TextView;
+
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
+
 import com.yousafdev.KidShield.R;
-import com.yousafdev.KidShield.Services.AppAccessibilityService;
+import com.yousafdev.KidShield.Services.DnsFilterVpnService;
 import com.yousafdev.KidShield.Services.MonitoringService;
 import com.yousafdev.KidShield.Utils.BootReceiver;
+import com.yousafdev.KidShield.Utils.KidPrefs;
 import com.yousafdev.KidShield.Utils.MyDeviceAdminReceiver;
+
 import java.util.Map;
 
 class PermissionViewHolder {
@@ -53,6 +58,7 @@ class PermissionViewHolder {
 public class ChildSetupActivity extends AppCompatActivity {
 
     private PermissionViewHolder admin, usage, overlay, location, call, sms, notifications, battery, accessibility;
+    private PermissionViewHolder notifListener, cameraMic, vpnFilter;
     private Button finishButton;
 
     private DevicePolicyManager dpm;
@@ -63,6 +69,20 @@ public class ChildSetupActivity extends AppCompatActivity {
 
     private final ActivityResultLauncher<Intent> requestSettingLauncher =
             registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> checkAllPermissions());
+
+    private final ActivityResultLauncher<Intent> vpnConsentLauncher =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() == RESULT_OK) {
+                    KidPrefs.setVpnEnabled(this, true);
+                    Intent vpnIntent = new Intent(this, DnsFilterVpnService.class);
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        startForegroundService(vpnIntent);
+                    } else {
+                        startService(vpnIntent);
+                    }
+                }
+                checkAllPermissions();
+            });
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -92,17 +112,23 @@ public class ChildSetupActivity extends AppCompatActivity {
         notifications = new PermissionViewHolder(findViewById(R.id.permission_notifications));
         battery = new PermissionViewHolder(findViewById(R.id.permission_battery));
         accessibility = new PermissionViewHolder(findViewById(R.id.permission_accessibility));
+        notifListener = new PermissionViewHolder(findViewById(R.id.permission_notification_listener));
+        cameraMic = new PermissionViewHolder(findViewById(R.id.permission_camera_mic));
+        vpnFilter = new PermissionViewHolder(findViewById(R.id.permission_vpn_filter));
         finishButton = findViewById(R.id.button_finish_setup);
 
-        admin.title.setText("Device Administrator (for Screen Lock)");
-        usage.title.setText("Usage Access (for App Blocking)");
-        overlay.title.setText("Draw Over Apps (for Lock Screen)");
-        location.title.setText("Location Access (for Tracking)");
-        call.title.setText("Call Log Access (for Monitoring)");
-        sms.title.setText("SMS Access (for Monitoring)");
-        notifications.title.setText("Notifications (for Service Stability)");
+        admin.title.setText("Device Administrator (Screen Lock & Uninstall Guard)");
+        usage.title.setText("Usage Access (Screen Time & App Limits)");
+        overlay.title.setText("Draw Over Apps (Lock Screen)");
+        location.title.setText("Location Access (Tracking & Geofencing)");
+        call.title.setText("Call Log Access (Monitoring)");
+        sms.title.setText("SMS Access (Monitoring)");
+        notifications.title.setText("Notifications (Service Stability)");
         battery.title.setText("Disable Battery Optimization");
-        accessibility.title.setText("Accessibility Service (for Faster App Monitoring)");
+        accessibility.title.setText("Accessibility Service (App Monitor & Tamper Guard)");
+        notifListener.title.setText("Notification Access (Social & Content Alerts)");
+        cameraMic.title.setText("Camera & Mic (Remote Safety Monitoring)");
+        vpnFilter.title.setText("Safe Web Filter VPN (Website Filtering)");
     }
 
     private void setupClickListeners() {
@@ -116,15 +142,27 @@ public class ChildSetupActivity extends AppCompatActivity {
                 requestStandardPermissions(new String[]{Manifest.permission.ACCESS_BACKGROUND_LOCATION});
             }
         });
-        call.enableButton.setOnClickListener(v -> requestStandardPermissions(
-                new String[]{Manifest.permission.READ_CALL_LOG}
-        ));
-        sms.enableButton.setOnClickListener(v -> requestStandardPermissions(
-                new String[]{Manifest.permission.READ_SMS}
-        ));
+        call.enableButton.setOnClickListener(v -> requestStandardPermissions(new String[]{Manifest.permission.READ_CALL_LOG}));
+        sms.enableButton.setOnClickListener(v -> requestStandardPermissions(new String[]{Manifest.permission.READ_SMS}));
         notifications.enableButton.setOnClickListener(v -> requestNotificationPermission());
         battery.enableButton.setOnClickListener(v -> requestIgnoreBatteryOptimizations());
         accessibility.enableButton.setOnClickListener(v -> requestAccessibilityService());
+        notifListener.enableButton.setOnClickListener(v -> {
+            Intent intent = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
+            requestSettingLauncher.launch(intent);
+        });
+        cameraMic.enableButton.setOnClickListener(v -> requestStandardPermissions(
+                new String[]{Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO}
+        ));
+        vpnFilter.enableButton.setOnClickListener(v -> {
+            Intent prepare = VpnService.prepare(this);
+            if (prepare != null) {
+                vpnConsentLauncher.launch(prepare);
+            } else {
+                KidPrefs.setVpnEnabled(this, true);
+                checkAllPermissions();
+            }
+        });
 
         finishButton.setOnClickListener(v -> {
             Intent serviceIntent = new Intent(this, MonitoringService.class);
@@ -145,7 +183,8 @@ public class ChildSetupActivity extends AppCompatActivity {
         if (dpm.isAdminActive(compName)) admin.setGranted();
         if (isUsageStatsAllowed()) usage.setGranted();
         if (Settings.canDrawOverlays(this)) overlay.setGranted();
-        if (isPermissionGranted(Manifest.permission.ACCESS_FINE_LOCATION) && (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || isPermissionGranted(Manifest.permission.ACCESS_BACKGROUND_LOCATION))) {
+        if (isPermissionGranted(Manifest.permission.ACCESS_FINE_LOCATION)
+                && (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || isPermissionGranted(Manifest.permission.ACCESS_BACKGROUND_LOCATION))) {
             location.setGranted();
         }
         if (isPermissionGranted(Manifest.permission.READ_CALL_LOG)) call.setGranted();
@@ -153,30 +192,41 @@ public class ChildSetupActivity extends AppCompatActivity {
         if (isNotificationPermissionGranted()) notifications.setGranted();
         if (isIgnoringBatteryOptimizations()) battery.setGranted();
         if (isAccessibilityServiceEnabled(this)) accessibility.setGranted();
+        if (isNotificationListenerEnabled()) notifListener.setGranted();
+        if (isPermissionGranted(Manifest.permission.CAMERA) && isPermissionGranted(Manifest.permission.RECORD_AUDIO)) {
+            cameraMic.setGranted();
+        }
+        if (VpnService.prepare(this) == null) vpnFilter.setGranted();
 
-        if (dpm.isAdminActive(compName) && isUsageStatsAllowed() && Settings.canDrawOverlays(this) &&
-                isPermissionGranted(Manifest.permission.ACCESS_FINE_LOCATION) && (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || isPermissionGranted(Manifest.permission.ACCESS_BACKGROUND_LOCATION)) &&
-                isPermissionGranted(Manifest.permission.READ_CALL_LOG) &&
-                isPermissionGranted(Manifest.permission.READ_SMS) && isNotificationPermissionGranted() && isIgnoringBatteryOptimizations() && isAccessibilityServiceEnabled(this)) {
+        if (dpm.isAdminActive(compName) && isUsageStatsAllowed() && Settings.canDrawOverlays(this)
+                && isPermissionGranted(Manifest.permission.ACCESS_FINE_LOCATION)
+                && (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || isPermissionGranted(Manifest.permission.ACCESS_BACKGROUND_LOCATION))
+                && isPermissionGranted(Manifest.permission.READ_CALL_LOG)
+                && isPermissionGranted(Manifest.permission.READ_SMS)
+                && isNotificationPermissionGranted()
+                && isIgnoringBatteryOptimizations()
+                && isAccessibilityServiceEnabled(this)) {
             finishButton.setEnabled(true);
         }
+    }
+
+    private boolean isNotificationListenerEnabled() {
+        return NotificationManagerCompat.getEnabledListenerPackages(this).contains(getPackageName());
     }
 
     private void requestDeviceAdmin() {
         Intent intent = new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN);
         intent.putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, compName);
-        intent.putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, "This permission is required to remotely lock the device.");
+        intent.putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, "This permission is required to remotely lock the device and prevent unauthorized uninstallation.");
         requestSettingLauncher.launch(intent);
     }
 
     private void requestUsageStats() {
-        Intent intent = new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS);
-        requestSettingLauncher.launch(intent);
+        requestSettingLauncher.launch(new Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS));
     }
 
     private void requestOverlay() {
-        Intent intent = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName()));
-        requestSettingLauncher.launch(intent);
+        requestSettingLauncher.launch(new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:" + getPackageName())));
     }
 
     private void requestStandardPermissions(String[] permissions) {
@@ -196,8 +246,7 @@ public class ChildSetupActivity extends AppCompatActivity {
     }
 
     private void requestAccessibilityService() {
-        Intent intent = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
-        requestSettingLauncher.launch(intent);
+        requestSettingLauncher.launch(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
     }
 
     private void onPermissionsResult(Map<String, Boolean> grants) {
@@ -227,14 +276,12 @@ public class ChildSetupActivity extends AppCompatActivity {
 
     private boolean isIgnoringBatteryOptimizations() {
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
-        return pm.isIgnoringBatteryOptimizations(getPackageName());
+        return pm != null && pm.isIgnoringBatteryOptimizations(getPackageName());
     }
 
     public static boolean isAccessibilityServiceEnabled(Context context) {
         AccessibilityManager am = (AccessibilityManager) context.getSystemService(Context.ACCESSIBILITY_SERVICE);
-        if (am == null) {
-            return false;
-        }
+        if (am == null) return false;
         return am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
                 .stream()
                 .anyMatch(service -> service.getId().equals(context.getPackageName() + "/.Services.AppAccessibilityService"));

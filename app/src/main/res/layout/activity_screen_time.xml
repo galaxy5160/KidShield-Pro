@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/kidshield_background_dark"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="Screen Time &amp; Security"
+            android:textColor="@color/kidshield_text_primary"
+            android:textSize="24sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/textView_total_usage"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@color/kidshield_surface_dark"
+            android:padding="12dp"
+            android:text="Today's Screen Time: 0 min"
+            android:textColor="@color/kidshield_blue_primary"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <EditText
+            android:id="@+id/editText_daily_limit"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@color/kidshield_surface_dark"
+            android:hint="Daily Limit Minutes (0 = unlimited)"
+            android:inputType="number"
+            android:padding="12dp"
+            android:textColor="@color/kidshield_text_primary"
+            android:textColorHint="@color/kidshield_text_secondary" />
+
+        <com.google.android.material.switchmaterial.SwitchMaterial
+            android:id="@+id/switch_downtime"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="Enable Scheduled Downtime"
+            android:textColor="@color/kidshield_text_primary" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal">
+
+            <EditText
+                android:id="@+id/editText_downtime_start"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="6dp"
+                android:layout_weight="1"
+                android:background="@color/kidshield_surface_dark"
+                android:hint="Start (22:00)"
+                android:padding="10dp"
+                android:textColor="@color/kidshield_text_primary"
+                android:textColorHint="@color/kidshield_text_secondary" />
+
+            <EditText
+                android:id="@+id/editText_downtime_end"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:background="@color/kidshield_surface_dark"
+                android:hint="End (06:30)"
+                android:padding="10dp"
+                android:textColor="@color/kidshield_text_primary"
+                android:textColorHint="@color/kidshield_text_secondary" />
+        </LinearLayout>
+
+        <com.google.android.material.switchmaterial.SwitchMaterial
+            android:id="@+id/switch_uninstall_protect"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="Uninstall &amp; Tamper Protection"
+            android:textColor="@color/kidshield_text_primary" />
+
+        <EditText
+            android:id="@+id/editText_parent_pin"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@color/kidshield_surface_dark"
+            android:hint="Parent PIN for Child Settings (default 1234)"
+            android:inputType="numberPassword"
+            android:padding="12dp"
+            android:textColor="@color/kidshield_text_primary"
+            android:textColorHint="@color/kidshield_text_secondary" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/button_save_screen_time"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="Save Screen Time Rules" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="App Usage &amp; Per-App Limits (Tap app to set limit)"
+            android:textColor="@color/kidshield_text_secondary"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/recyclerView_app_usage"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:nestedScrollingEnabled="false" />
+    </LinearLayout>
+</ScrollView>
