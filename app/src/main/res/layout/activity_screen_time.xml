@@ -98,6 +98,22 @@
             android:text="Lock Wi-Fi, Mobile Data &amp; Airplane Mode"
             android:textColor="@color/kidshield_text_primary" />
 
+        <com.google.android.material.switchmaterial.SwitchMaterial
+            android:id="@+id/switch_panel_lock"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="Panel Lock (Quick Settings band)"
+            android:textColor="@color/kidshield_text_primary" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="Panel lock on ho to upar wala panel nahi khulega. Brightness aur torch child app ke andar se chalega. Switch dabate hi turant lagega, Save ki zaroorat nahi."
+            android:textColor="@color/kidshield_text_secondary"
+            android:textSize="13sp" />
+
         <EditText
             android:id="@+id/editText_parent_pin"
             android:layout_width="match_parent"

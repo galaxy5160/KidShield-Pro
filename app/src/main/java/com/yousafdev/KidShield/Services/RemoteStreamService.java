@@ -61,6 +61,10 @@ public class RemoteStreamService extends Service {
     private static final int NOTIFICATION_ID = 303;
 
     public static final String EXTRA_MODE = "mode";
+    public static final String EXTRA_QUALITY = "quality";
+    public static final String QUALITY_SMOOTH = "SMOOTH";
+    public static final String QUALITY_BALANCED = "BALANCED";
+    public static final String QUALITY_SHARP = "SHARP";
     public static final String EXTRA_PROJECTION_CODE = "proj_code";
     public static final String EXTRA_PROJECTION_DATA = "proj_data";
 
@@ -81,10 +85,16 @@ public class RemoteStreamService extends Service {
     private DatabaseReference signalingRef;
     private ValueEventListener answerListener;
     private ChildEventListener parentIceListener;
+    private boolean answerApplied = false;
+    private final List<IceCandidate> pendingParentIce = new ArrayList<>();
+    private String quality = QUALITY_SMOOTH;
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
         String mode = intent != null ? intent.getStringExtra(EXTRA_MODE) : MODE_STOP;
+        if (intent != null && intent.getStringExtra(EXTRA_QUALITY) != null) {
+            quality = intent.getStringExtra(EXTRA_QUALITY);
+        }
         if (MODE_STOP.equals(mode)) {
             stopStreaming();
             stopSelf();
@@ -142,14 +152,40 @@ public class RemoteStreamService extends Service {
         }
     }
 
+    private final List<PeerConnection.IceServer> turnServers = new ArrayList<>();
+
     private void startWebRtcSession(String mode, @Nullable Intent screenData) {
         FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
         if (user == null) {
             stopSelf();
             return;
         }
-        signalingRef = FirebaseDatabase.getInstance().getReference("users").child(user.getUid()).child("webrtc_signaling");
+        DatabaseReference userRef = FirebaseDatabase.getInstance().getReference("users").child(user.getUid());
+        signalingRef = userRef.child("webrtc_signaling");
         signalingRef.removeValue();
+        // TURN config parent app se aata hai (turn_config: urls/username/credential).
+        // Bina TURN ke sirf STUN chalega, alag network par lag/fail ho sakta hai.
+        userRef.child("turn_config").addListenerForSingleValueEvent(new ValueEventListener() {
+            @Override public void onDataChange(@NonNull DataSnapshot snapshot) {
+                turnServers.clear();
+                String urls = snapshot.child("urls").getValue(String.class);
+                String username = snapshot.child("username").getValue(String.class);
+                String credential = snapshot.child("credential").getValue(String.class);
+                if (urls != null && !urls.trim().isEmpty()) {
+                    PeerConnection.IceServer.Builder b = PeerConnection.IceServer.builder(urls.trim());
+                    if (username != null) b.setUsername(username);
+                    if (credential != null) b.setPassword(credential);
+                    turnServers.add(b.createIceServer());
+                }
+                buildWebRtcSession(mode, screenData);
+            }
+            @Override public void onCancelled(@NonNull DatabaseError error) {
+                buildWebRtcSession(mode, screenData);
+            }
+        });
+    }
+
+    private void buildWebRtcSession(String mode, @Nullable Intent screenData) {
 
         eglBase = EglBase.create();
         PeerConnectionFactory.InitializationOptions initOpts =
@@ -157,20 +193,31 @@ public class RemoteStreamService extends Service {
         PeerConnectionFactory.initialize(initOpts);
 
         factory = PeerConnectionFactory.builder()
-                .setVideoEncoderFactory(new DefaultVideoEncoderFactory(eglBase.getEglBaseContext(), true, true))
+                // H264 High Profile off: baseline hardware encoding is far
+                // lighter; High Profile falls back to software on many phones
+                // and is a classic cause of camera lag + heat.
+                .setVideoEncoderFactory(new DefaultVideoEncoderFactory(eglBase.getEglBaseContext(), true, false))
                 .setVideoDecoderFactory(new DefaultVideoDecoderFactory(eglBase.getEglBaseContext()))
                 .createPeerConnectionFactory();
 
         List<PeerConnection.IceServer> iceServers = new ArrayList<>();
         iceServers.add(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer());
         iceServers.add(PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer());
+        iceServers.addAll(turnServers);
 
         PeerConnection.RTCConfiguration rtcConfig = new PeerConnection.RTCConfiguration(iceServers);
         rtcConfig.sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN;
+        rtcConfig.bundlePolicy = PeerConnection.BundlePolicy.MAXBUNDLE;
+        rtcConfig.rtcpMuxPolicy = PeerConnection.RtcpMuxPolicy.REQUIRE;
+        rtcConfig.iceCandidatePoolSize = 4;
+        rtcConfig.continualGatheringPolicy = PeerConnection.ContinualGatheringPolicy.GATHER_CONTINUALLY;
+        rtcConfig.keyType = PeerConnection.KeyType.ECDSA;
 
         peerConnection = factory.createPeerConnection(rtcConfig, new PeerConnection.Observer() {
             @Override public void onSignalingChange(PeerConnection.SignalingState s) {}
-            @Override public void onIceConnectionChange(PeerConnection.IceConnectionState s) {}
+            @Override public void onIceConnectionChange(PeerConnection.IceConnectionState s) {
+                Log.d(TAG, "ICE state: " + s);
+            }
             @Override public void onIceConnectionReceivingChange(boolean b) {}
             @Override public void onIceGatheringChange(PeerConnection.IceGatheringState s) {}
             @Override public void onIceCandidate(IceCandidate c) {
@@ -196,7 +243,13 @@ public class RemoteStreamService extends Service {
         List<String> streamIds = Collections.singletonList("kidshield_stream");
 
         if (!MODE_SCREEN.equals(mode)) {
-            audioSource = factory.createAudioSource(new MediaConstraints());
+            // One-way ambient audio: echo/noise processing only adds CPU + delay.
+            MediaConstraints audioConstraints = new MediaConstraints();
+            audioConstraints.optional.add(new MediaConstraints.KeyValuePair("googEchoCancellation", "false"));
+            audioConstraints.optional.add(new MediaConstraints.KeyValuePair("googNoiseSuppression", "false"));
+            audioConstraints.optional.add(new MediaConstraints.KeyValuePair("googAutoGainControl", "false"));
+            audioConstraints.optional.add(new MediaConstraints.KeyValuePair("googHighpassFilter", "false"));
+            audioSource = factory.createAudioSource(audioConstraints);
             AudioTrack audioTrack = factory.createAudioTrack("KID_AUDIO", audioSource);
             peerConnection.addTrack(audioTrack, streamIds);
         }
@@ -213,12 +266,18 @@ public class RemoteStreamService extends Service {
         }
 
         if (videoCapturer != null) {
+            boolean screen = MODE_SCREEN.equals(mode);
+            // Lag fix: camera wants fps over resolution, screen wants
+            // resolution over fps. One 720p15 profile for both was the worst
+            // of each, with no bitrate cap to stop uplink buffering.
+            int[] p = captureProfile(screen);
             surfaceHelper = SurfaceTextureHelper.create("KidCaptureThread", eglBase.getEglBaseContext());
             videoSource = factory.createVideoSource(videoCapturer.isScreencast());
             videoCapturer.initialize(surfaceHelper, getApplicationContext(), videoSource.getCapturerObserver());
-            videoCapturer.startCapture(720, 1280, 15);
+            videoCapturer.startCapture(p[0], p[1], p[2]);
             VideoTrack videoTrack = factory.createVideoTrack("KID_VIDEO", videoSource);
-            peerConnection.addTrack(videoTrack, streamIds);
+            org.webrtc.RtpSender sender = peerConnection.addTrack(videoTrack, streamIds);
+            applySenderLimits(sender, screen, p[2], p[3]);
         }
 
         MediaConstraints sdpConstraints = new MediaConstraints();
@@ -240,15 +299,65 @@ public class RemoteStreamService extends Service {
         listenForAnswerAndIce();
     }
 
+    /** Returns {width, height, fps, maxBitrateBps} for the chosen quality. */
+    private int[] captureProfile(boolean screen) {
+        if (QUALITY_SHARP.equals(quality)) {
+            return screen ? new int[]{720, 1600, 20, 2_200_000}
+                          : new int[]{720, 1280, 30, 1_800_000};
+        }
+        if (QUALITY_BALANCED.equals(quality)) {
+            return screen ? new int[]{720, 1280, 15, 1_400_000}
+                          : new int[]{540, 960, 24, 1_000_000};
+        }
+        // SMOOTH (default): lowest lag on mobile data / weak Wi-Fi.
+        return screen ? new int[]{540, 960, 12, 900_000}
+                      : new int[]{480, 854, 24, 700_000};
+    }
+
+    private void applySenderLimits(org.webrtc.RtpSender sender, boolean screen, int fps, int maxBitrateBps) {
+        if (sender == null) return;
+        try {
+            org.webrtc.RtpParameters params = sender.getParameters();
+            // Camera: drop resolution before fps (motion stays smooth).
+            // Screen: drop fps before resolution (text stays readable).
+            params.degradationPreference = screen
+                    ? org.webrtc.RtpParameters.DegradationPreference.MAINTAIN_RESOLUTION
+                    : org.webrtc.RtpParameters.DegradationPreference.MAINTAIN_FRAMERATE;
+            for (org.webrtc.RtpParameters.Encoding enc : params.encodings) {
+                enc.maxBitrateBps = maxBitrateBps;
+                enc.minBitrateBps = 150_000;
+                enc.maxFramerate = fps;
+                enc.networkPriority = org.webrtc.Priority.HIGH;
+                enc.scaleResolutionDownBy = 1.0;
+            }
+            sender.setParameters(params);
+        } catch (Exception e) {
+            Log.w(TAG, "Sender limits not applied", e);
+        }
+    }
+
     private void listenForAnswerAndIce() {
         answerListener = new ValueEventListener() {
             @Override
             public void onDataChange(@NonNull DataSnapshot snapshot) {
+                if (answerApplied) return;
                 String sdp = snapshot.child("sdp").getValue(String.class);
                 String type = snapshot.child("type").getValue(String.class);
                 if (sdp != null && type != null && peerConnection != null) {
+                    answerApplied = true;
                     SessionDescription remote = new SessionDescription(SessionDescription.Type.fromCanonicalForm(type), sdp);
-                    peerConnection.setRemoteDescription(new SimpleSdpObserver(), remote);
+                    peerConnection.setRemoteDescription(new SimpleSdpObserver() {
+                        @Override public void onSetSuccess() {
+                            // ICE that arrived before the answer was being
+                            // dropped; flush it now.
+                            if (peerConnection != null) {
+                                for (IceCandidate c : pendingParentIce) {
+                                    peerConnection.addIceCandidate(c);
+                                }
+                            }
+                            pendingParentIce.clear();
+                        }
+                    }, remote);
                 }
             }
             @Override public void onCancelled(@NonNull DatabaseError error) {}
@@ -262,7 +371,9 @@ public class RemoteStreamService extends Service {
                 Integer idx = snapshot.child("sdpMLineIndex").getValue(Integer.class);
                 String sdp = snapshot.child("sdp").getValue(String.class);
                 if (sdpMid != null && idx != null && sdp != null && peerConnection != null) {
-                    peerConnection.addIceCandidate(new IceCandidate(sdpMid, idx, sdp));
+                    IceCandidate cand = new IceCandidate(sdpMid, idx, sdp);
+                    if (answerApplied) peerConnection.addIceCandidate(cand);
+                    else pendingParentIce.add(cand);
                 }
             }
             @Override public void onChildChanged(@NonNull DataSnapshot s, @Nullable String p) {}
@@ -290,6 +401,8 @@ public class RemoteStreamService extends Service {
     }
 
     private void stopStreaming() {
+        answerApplied = false;
+        pendingParentIce.clear();
         try {
             if (signalingRef != null) {
                 if (answerListener != null) signalingRef.child("answer").removeEventListener(answerListener);

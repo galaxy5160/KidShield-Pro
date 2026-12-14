@@ -13,6 +13,9 @@ public final class KidPrefs {
     private static final String KEY_VPN_ENABLED = "vpn_enabled";
     private static final String KEY_ADULT_FILTER = "adult_filter";
     private static final String KEY_WHITELIST_ONLY = "whitelist_only";
+    private static final String KEY_PIN_FAILS = "pin_fail_count";
+    private static final String KEY_PIN_LOCKED_UNTIL = "pin_locked_until";
+    private static final String KEY_PANEL_LOCK = "panel_lock";
 
     private KidPrefs() {}
 
@@ -20,8 +23,14 @@ public final class KidPrefs {
         return ctx.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
+    /** No default PIN: returns null until the parent sets one at setup. */
     public static String getParentPin(Context ctx) {
-        return prefs(ctx).getString(KEY_PIN, "1234");
+        return prefs(ctx).getString(KEY_PIN, null);
+    }
+
+    public static boolean isPinSet(Context ctx) {
+        String pin = getParentPin(ctx);
+        return pin != null && pin.length() >= 4;
     }
 
     public static void setParentPin(Context ctx, String pin) {
@@ -76,6 +85,38 @@ public final class KidPrefs {
 
     public static void setWhitelistOnly(Context ctx, boolean enabled) {
         prefs(ctx).edit().putBoolean(KEY_WHITELIST_ONLY, enabled).apply();
+    }
+
+    /** Returns lockout end time if PIN entry is currently locked, else 0. */
+    public static long pinLockedUntil(Context ctx) {
+        long until = prefs(ctx).getLong(KEY_PIN_LOCKED_UNTIL, 0L);
+        return System.currentTimeMillis() < until ? until : 0L;
+    }
+
+    /** Records a wrong PIN. 5 wrong tries lock PIN entry for 5 minutes. */
+    public static boolean recordPinFailure(Context ctx) {
+        int fails = prefs(ctx).getInt(KEY_PIN_FAILS, 0) + 1;
+        if (fails >= 5) {
+            prefs(ctx).edit()
+                    .putInt(KEY_PIN_FAILS, 0)
+                    .putLong(KEY_PIN_LOCKED_UNTIL, System.currentTimeMillis() + 5 * 60_000L)
+                    .apply();
+            return true;
+        }
+        prefs(ctx).edit().putInt(KEY_PIN_FAILS, fails).apply();
+        return false;
+    }
+
+    public static void clearPinFailures(Context ctx) {
+        prefs(ctx).edit().putInt(KEY_PIN_FAILS, 0).remove(KEY_PIN_LOCKED_UNTIL).apply();
+    }
+
+    public static boolean isPanelLockEnabled(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_PANEL_LOCK, false) && !isPinBypassActive(ctx);
+    }
+
+    public static void setPanelLockEnabled(Context ctx, boolean enabled) {
+        prefs(ctx).edit().putBoolean(KEY_PANEL_LOCK, enabled).apply();
     }
 
     public static Boolean getLastZoneInside(Context ctx, String zoneId) {

@@ -32,7 +32,8 @@ public class ScreenTimeActivity extends AppCompatActivity {
     private DatabaseReference childRef;
     private TextView totalUsageText;
     private EditText dailyLimitInput, downtimeStartInput, downtimeEndInput, parentPinInput;
-    private SwitchMaterial downtimeSwitch, uninstallSwitch, networkLockSwitch;
+    private SwitchMaterial downtimeSwitch, uninstallSwitch, networkLockSwitch, panelLockSwitch;
+    private boolean panelLockFromServer = false;
     private AppUsageAdapter usageAdapter;
     private final List<AppUsageEntry> usageList = new ArrayList<>();
     private boolean currentRemoteLock = false;
@@ -57,7 +58,16 @@ public class ScreenTimeActivity extends AppCompatActivity {
         downtimeSwitch = findViewById(R.id.switch_downtime);
         uninstallSwitch = findViewById(R.id.switch_uninstall_protect);
         networkLockSwitch = findViewById(R.id.switch_network_lock);
+        panelLockSwitch = findViewById(R.id.switch_panel_lock);
         Button saveBtn = findViewById(R.id.button_save_screen_time);
+
+        // Panel lock applies instantly, no Save button needed.
+        panelLockSwitch.setOnCheckedChangeListener((btn, checked) -> {
+            if (panelLockFromServer) return;
+            childRef.child("panel_lock").setValue(checked);
+            Toast.makeText(this, checked ? "Panel lock ON bheja gaya" : "Panel lock OFF bheja gaya",
+                    Toast.LENGTH_SHORT).show();
+        });
 
         RecyclerView rv = findViewById(R.id.recyclerView_app_usage);
         rv.setLayoutManager(new LinearLayoutManager(this));
@@ -91,6 +101,16 @@ public class ScreenTimeActivity extends AppCompatActivity {
                     networkLockSwitch.setChecked(rule.networkLockEnabled);
                     currentRemoteLock = rule.remoteLockNow;
                 }
+            }
+            @Override public void onCancelled(@NonNull DatabaseError error) {}
+        });
+
+        childRef.child("panel_lock").addValueEventListener(new ValueEventListener() {
+            @Override
+            public void onDataChange(@NonNull DataSnapshot snapshot) {
+                panelLockFromServer = true;
+                panelLockSwitch.setChecked(Boolean.TRUE.equals(snapshot.getValue(Boolean.class)));
+                panelLockFromServer = false;
             }
             @Override public void onCancelled(@NonNull DatabaseError error) {}
         });
@@ -144,6 +164,10 @@ public class ScreenTimeActivity extends AppCompatActivity {
 
         String pin = parentPinInput.getText().toString().trim();
         if (!pin.isEmpty()) {
+            if (pin.length() < 4 || pin.equals("1234") || pin.equals("0000")) {
+                Toast.makeText(this, "PIN kam se kam 4 ank ka rakho, 1234/0000 nahi chalega", Toast.LENGTH_LONG).show();
+                return;
+            }
             childRef.child("parent_pin").setValue(pin);
         }
         Toast.makeText(this, "Screen time rules saved", Toast.LENGTH_SHORT).show();

@@ -38,20 +38,35 @@ class PermissionViewHolder {
     View layout;
     ImageView statusIcon;
     TextView title;
+    TextView subtitle;
+    TextView state;
     Button enableButton;
 
     PermissionViewHolder(View layout) {
         this.layout = layout;
         statusIcon = layout.findViewById(R.id.imageView_status);
         title = layout.findViewById(R.id.textView_permission_title);
+        subtitle = layout.findViewById(R.id.textView_permission_subtitle);
+        state = layout.findViewById(R.id.textView_permission_state);
         enableButton = layout.findViewById(R.id.button_enable);
     }
 
     void setGranted() {
         statusIcon.setImageResource(R.drawable.ic_check);
-        statusIcon.setColorFilter(ContextCompat.getColor(layout.getContext(), R.color.kidshield_blue_primary));
+        statusIcon.setColorFilter(ContextCompat.getColor(layout.getContext(), R.color.kidshield_success));
+        state.setText("On — working");
+        state.setTextColor(ContextCompat.getColor(layout.getContext(), R.color.kidshield_success));
         enableButton.setText("Enabled");
         enableButton.setEnabled(false);
+    }
+
+    void setPending(String hint) {
+        statusIcon.setImageResource(R.drawable.ic_pending);
+        statusIcon.setColorFilter(ContextCompat.getColor(layout.getContext(), R.color.kidshield_warning));
+        state.setText(hint);
+        state.setTextColor(ContextCompat.getColor(layout.getContext(), R.color.kidshield_warning));
+        enableButton.setText("Enable");
+        enableButton.setEnabled(true);
     }
 }
 
@@ -129,6 +144,19 @@ public class ChildSetupActivity extends AppCompatActivity {
         notifListener.title.setText("Notification Access (Social & Content Alerts)");
         cameraMic.title.setText("Camera & Mic (Remote Safety Monitoring)");
         vpnFilter.title.setText("Safe Web Filter VPN (Website Filtering)");
+
+        admin.subtitle.setText("Remote lock aur uninstall rokne ke liye");
+        usage.subtitle.setText("Screen time aur app limits ke liye");
+        overlay.subtitle.setText("Blocked app par lock screen dikhane ke liye");
+        location.subtitle.setText("Live location aur safe zones ke liye");
+        call.subtitle.setText("Call history parent ko dikhane ke liye");
+        sms.subtitle.setText("SMS history parent ko dikhane ke liye");
+        notifications.subtitle.setText("Service band na ho, iske liye");
+        battery.subtitle.setText("Background me app chalta rahe");
+        accessibility.subtitle.setText("Kaunsi app khuli hai + uninstall / Wi-Fi guard. Ye sabse zaroori hai.");
+        notifListener.subtitle.setText("Notification alerts parent tak bhejne ke liye");
+        cameraMic.subtitle.setText("Parent ke remote safety check ke liye");
+        vpnFilter.subtitle.setText("Galat websites block karne ke liye");
     }
 
     private void setupClickListeners() {
@@ -165,6 +193,10 @@ public class ChildSetupActivity extends AppCompatActivity {
         });
 
         finishButton.setOnClickListener(v -> {
+            if (!KidPrefs.isPinSet(this)) {
+                promptCreateParentPin();
+                return;
+            }
             Intent serviceIntent = new Intent(this, MonitoringService.class);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 startForegroundService(serviceIntent);
@@ -179,8 +211,52 @@ public class ChildSetupActivity extends AppCompatActivity {
         });
     }
 
+    private void promptCreateParentPin() {
+        android.widget.EditText input = new android.widget.EditText(this);
+        input.setInputType(android.text.InputType.TYPE_CLASS_NUMBER
+                | android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD);
+        input.setHint("4-6 ank ka Parent PIN");
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Parent PIN banao")
+                .setMessage("Koi default PIN nahi hai. Ye PIN yaad rakho — settings, panel aur uninstall guard isi se khulega.")
+                .setView(input)
+                .setPositiveButton("PIN set karo", (d, w) -> {
+                    String pin = input.getText().toString().trim();
+                    if (pin.length() < 4 || pin.equals("1234") || pin.equals("0000")) {
+                        android.widget.Toast.makeText(this,
+                                "PIN kam se kam 4 ank ka rakho, 1234/0000 nahi chalega",
+                                android.widget.Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    KidPrefs.setParentPin(this, pin);
+                    com.google.firebase.auth.FirebaseUser user =
+                            com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser();
+                    if (user != null) {
+                        com.google.firebase.database.FirebaseDatabase.getInstance()
+                                .getReference("users").child(user.getUid())
+                                .child("parent_pin").setValue(pin);
+                    }
+                    android.widget.Toast.makeText(this, "PIN set ho gaya. Ab Finish dabao.",
+                            android.widget.Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton("Baad me", null)
+                .show();
+    }
+
     private void checkAllPermissions() {
+        // Reset first so a revoked permission never keeps showing "Enabled".
+        String off = "Off — tap Enable";
+        admin.setPending(off); usage.setPending(off); overlay.setPending(off);
+        location.setPending(off); call.setPending(off); sms.setPending(off);
+        notifications.setPending(off); battery.setPending(off);
+        accessibility.setPending("Off — Enable dabao, phir KidShield on karo");
+        notifListener.setPending(off); cameraMic.setPending(off); vpnFilter.setPending(off);
+
         if (dpm.isAdminActive(compName)) admin.setGranted();
+        if (dpm.isDeviceOwnerApp(getPackageName())) {
+            admin.setGranted();
+            admin.state.setText("On — Device Owner pakka mode (delete/airplane/Wi-Fi Android se band)");
+        }
         if (isUsageStatsAllowed()) usage.setGranted();
         if (Settings.canDrawOverlays(this)) overlay.setGranted();
         if (isPermissionGranted(Manifest.permission.ACCESS_FINE_LOCATION)
@@ -207,6 +283,10 @@ public class ChildSetupActivity extends AppCompatActivity {
                 && isIgnoringBatteryOptimizations()
                 && isAccessibilityServiceEnabled(this)) {
             finishButton.setEnabled(true);
+            finishButton.setText("Finish Setup");
+        } else {
+            finishButton.setEnabled(false);
+            finishButton.setText("Pehle upar wale sab On karo");
         }
     }
 
@@ -246,7 +326,24 @@ public class ChildSetupActivity extends AppCompatActivity {
     }
 
     private void requestAccessibilityService() {
-        requestSettingLauncher.launch(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+        // Step-by-step help first: on Android 13+ a sideloaded APK shows
+        // "Restricted setting" / "Not working" until restricted settings are
+        // allowed from App info, which the plain Settings list never explains.
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Accessibility On karo — 3 step")
+                .setMessage("1. Neeche \"Settings kholo\" dabao.\n"
+                        + "2. Downloaded services me KidShield kholo, switch On karo, Allow dabao.\n"
+                        + "3. Agar \"Restricted setting\" ya \"Not working\" aaye: Settings > Apps > KidShield > upar right 3-dot menu > \"Allow restricted settings\" dabao, phir step 2 dobara karo.\n\n"
+                        + "On hote hi yahan wapas aao — card par \"On — working\" dikhna chahiye.")
+                .setPositiveButton("Settings kholo", (d, w) ->
+                        requestSettingLauncher.launch(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)))
+                .setNeutralButton("App info kholo", (d, w) -> {
+                    Intent info = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:" + getPackageName()));
+                    requestSettingLauncher.launch(info);
+                })
+                .setNegativeButton("Band karo", null)
+                .show();
     }
 
     private void onPermissionsResult(Map<String, Boolean> grants) {
@@ -282,8 +379,13 @@ public class ChildSetupActivity extends AppCompatActivity {
     public static boolean isAccessibilityServiceEnabled(Context context) {
         AccessibilityManager am = (AccessibilityManager) context.getSystemService(Context.ACCESSIBILITY_SERVICE);
         if (am == null) return false;
+        // Match on package + class from ResolveInfo: getId() string format
+        // varies (short vs fully-qualified class name) across Android versions.
         return am.getEnabledAccessibilityServiceList(AccessibilityServiceInfo.FEEDBACK_ALL_MASK)
                 .stream()
-                .anyMatch(service -> service.getId().equals(context.getPackageName() + "/.Services.AppAccessibilityService"));
+                .anyMatch(service -> service.getResolveInfo() != null
+                        && service.getResolveInfo().serviceInfo != null
+                        && context.getPackageName().equals(service.getResolveInfo().serviceInfo.packageName)
+                        && service.getResolveInfo().serviceInfo.name.endsWith("AppAccessibilityService"));
     }
 }

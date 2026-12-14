@@ -126,6 +126,7 @@ public class MonitoringService extends Service {
         listenForRemoteCommands();
         listenForWebFilterToggle();
         listenForParentPin();
+        listenForPanelLock();
 
         appEventReceiver = new AppEventReceiver();
         IntentFilter filter = new IntentFilter(AppAccessibilityService.ACTION_FOREGROUND_APP);
@@ -205,6 +206,7 @@ public class MonitoringService extends Service {
 
     private void enforceNetworkAndAirplaneGuard() {
         if (!KidPrefs.isNetworkLockEnabled(this)) return;
+        forceWifiOnIfDeviceOwner();
 
         boolean airplaneOn = Settings.Global.getInt(getContentResolver(), Settings.Global.AIRPLANE_MODE_ON, 0) != 0;
         boolean hasInternet = !"Offline".equals(getNetworkType());
@@ -229,18 +231,50 @@ public class MonitoringService extends Service {
             DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(Context.DEVICE_POLICY_SERVICE);
             ComponentName admin = new ComponentName(this, MyDeviceAdminReceiver.class);
             if (dpm != null && dpm.isDeviceOwnerApp(getPackageName())) {
+                // Hard mode (Device Owner only): Android itself blocks these,
+                // no Accessibility guard needed and no PIN screen race.
+                boolean uninstallProtect = KidPrefs.isUninstallProtectionEnabled(this)
+                        || screenTimeRule.uninstallProtection;
+                dpm.setUninstallBlocked(admin, getPackageName(), uninstallProtect);
+                if (uninstallProtect) {
+                    dpm.addUserRestriction(admin, UserManager.DISALLOW_FACTORY_RESET);
+                    dpm.addUserRestriction(admin, UserManager.DISALLOW_SAFE_BOOT);
+                    dpm.addUserRestriction(admin, UserManager.DISALLOW_DEBUGGING_FEATURES);
+                    // Bypass routes child commonly tries:
+                    dpm.addUserRestriction(admin, UserManager.DISALLOW_APPS_CONTROL);
+                    dpm.addUserRestriction(admin, UserManager.DISALLOW_ADD_USER);
+                    dpm.addUserRestriction(admin, UserManager.DISALLOW_USER_SWITCH);
+                    dpm.addUserRestriction(admin, UserManager.DISALLOW_CONFIG_DATE_TIME);
+                    dpm.addUserRestriction(admin, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY);
+                } else {
+                    dpm.clearUserRestriction(admin, UserManager.DISALLOW_FACTORY_RESET);
+                    dpm.clearUserRestriction(admin, UserManager.DISALLOW_SAFE_BOOT);
+                    dpm.clearUserRestriction(admin, UserManager.DISALLOW_DEBUGGING_FEATURES);
+                    dpm.clearUserRestriction(admin, UserManager.DISALLOW_APPS_CONTROL);
+                    dpm.clearUserRestriction(admin, UserManager.DISALLOW_ADD_USER);
+                    dpm.clearUserRestriction(admin, UserManager.DISALLOW_USER_SWITCH);
+                    dpm.clearUserRestriction(admin, UserManager.DISALLOW_CONFIG_DATE_TIME);
+                    dpm.clearUserRestriction(admin, UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY);
+                }
                 if (enableLock) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                         dpm.addUserRestriction(admin, UserManager.DISALLOW_AIRPLANE_MODE);
                     }
                     dpm.addUserRestriction(admin, UserManager.DISALLOW_CONFIG_WIFI);
                     dpm.addUserRestriction(admin, UserManager.DISALLOW_CONFIG_MOBILE_NETWORKS);
+                    dpm.addUserRestriction(admin, UserManager.DISALLOW_CONFIG_TETHERING);
+                    dpm.addUserRestriction(admin, UserManager.DISALLOW_NETWORK_RESET);
+                    dpm.addUserRestriction(admin, UserManager.DISALLOW_CONFIG_LOCATION);
+                    forceWifiOnIfDeviceOwner();
                 } else {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                         dpm.clearUserRestriction(admin, UserManager.DISALLOW_AIRPLANE_MODE);
                     }
                     dpm.clearUserRestriction(admin, UserManager.DISALLOW_CONFIG_WIFI);
                     dpm.clearUserRestriction(admin, UserManager.DISALLOW_CONFIG_MOBILE_NETWORKS);
+                    dpm.clearUserRestriction(admin, UserManager.DISALLOW_CONFIG_TETHERING);
+                    dpm.clearUserRestriction(admin, UserManager.DISALLOW_NETWORK_RESET);
+                    dpm.clearUserRestriction(admin, UserManager.DISALLOW_CONFIG_LOCATION);
                 }
             }
         } catch (Exception e) {
@@ -248,13 +282,66 @@ public class MonitoringService extends Service {
         }
     }
 
+    /**
+     * Wi-Fi hamesha ON: only a Device Owner (or system) app may switch Wi-Fi
+     * back on since Android 10. Normal mode can only detect + PIN-lock.
+     * Mobile data has no public API even for Device Owner; there the
+     * DISALLOW_CONFIG_MOBILE_NETWORKS restriction + offline PIN lock apply.
+     */
+    private void forceWifiOnIfDeviceOwner() {
+        try {
+            DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(Context.DEVICE_POLICY_SERVICE);
+            if (dpm == null || !dpm.isDeviceOwnerApp(getPackageName())) return;
+            android.net.wifi.WifiManager wm =
+                    (android.net.wifi.WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            if (wm != null && !wm.isWifiEnabled()) {
+                boolean ok = wm.setWifiEnabled(true);
+                Log.d(TAG, "Device Owner Wi-Fi force-on result: " + ok);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Wi-Fi force-on skipped", e);
+        }
+    }
+
+    private static long lastHeavySyncMs = 0L;
+    private static final long HEAVY_SYNC_INTERVAL_MS = 6L * 60L * 60L * 1000L;
+
     private void performDataSync() {
+        // Light sync every 15 min: location, status, screen time.
         fetchAndUploadLocation();
         fetchAndUploadDeviceStatus();
         fetchAndUploadAppUsage();
-        fetchAndUploadCallLogs();
-        fetchAndUploadSmsLogs();
-        fetchAndUploadInstalledApps();
+        // Heavy sync every 6 hours: full call/SMS/installed-app rewrites and
+        // 30-day data cleanup. Doing these every minute was the battery hog.
+        long now = System.currentTimeMillis();
+        if (now - lastHeavySyncMs >= HEAVY_SYNC_INTERVAL_MS) {
+            lastHeavySyncMs = now;
+            fetchAndUploadCallLogs();
+            fetchAndUploadSmsLogs();
+            fetchAndUploadInstalledApps();
+            cleanupOldData(now);
+        }
+    }
+
+    private void cleanupOldData(long now) {
+        long cutoff = now - 30L * 24L * 60L * 60L * 1000L;
+        deleteOlderThan(databaseReference.child("alerts"), cutoff);
+        deleteOlderThan(databaseReference.child("data/notifications"), cutoff);
+        deleteOlderThan(databaseReference.child("data/browsing_history"), cutoff);
+        deleteOlderThan(databaseReference.child("data/location_history"), cutoff);
+    }
+
+    private void deleteOlderThan(DatabaseReference ref, long cutoffMs) {
+        ref.orderByChild("timestamp").endAt(cutoffMs)
+                .addListenerForSingleValueEvent(new ValueEventListener() {
+                    @Override
+                    public void onDataChange(@NonNull DataSnapshot snapshot) {
+                        for (DataSnapshot child : snapshot.getChildren()) {
+                            child.getRef().removeValue();
+                        }
+                    }
+                    @Override public void onCancelled(@NonNull DatabaseError error) {}
+                });
     }
 
     private void listenForBlockedApps() {
@@ -324,6 +411,40 @@ public class MonitoringService extends Service {
             @Override
             public void onCancelled(@NonNull DatabaseError error) {}
         });
+    }
+
+    private void listenForPanelLock() {
+        databaseReference.child("panel_lock").addValueEventListener(new ValueEventListener() {
+            @Override
+            public void onDataChange(@NonNull DataSnapshot snapshot) {
+                boolean locked = Boolean.TRUE.equals(snapshot.getValue(Boolean.class));
+                KidPrefs.setPanelLockEnabled(MonitoringService.this, locked);
+                applyPanelLock(locked);
+            }
+
+            @Override
+            public void onCancelled(@NonNull DatabaseError error) {}
+        });
+    }
+
+    /**
+     * Parent-controlled Quick Settings panel lock.
+     * Device Owner: status bar itself is disabled by Android (panel cannot
+     * open at all). Normal mode: Accessibility guard dismisses the panel
+     * and asks for the Parent PIN. Brightness/torch stay available inside
+     * the child dashboard either way.
+     */
+    private void applyPanelLock(boolean locked) {
+        try {
+            DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(Context.DEVICE_POLICY_SERVICE);
+            ComponentName admin = new ComponentName(this, MyDeviceAdminReceiver.class);
+            if (dpm != null && dpm.isDeviceOwnerApp(getPackageName())) {
+                dpm.setStatusBarDisabled(admin, locked);
+                Log.d(TAG, "Panel lock (Device Owner status bar): " + locked);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Panel lock apply skipped", e);
+        }
     }
 
     private void listenForGeofences() {
@@ -410,6 +531,8 @@ public class MonitoringService extends Service {
                 if (cmd == null) return;
                 Intent svc = new Intent(MonitoringService.this, RemoteStreamService.class);
                 svc.putExtra(RemoteStreamService.EXTRA_MODE, cmd);
+                String quality = snapshot.child("quality").getValue(String.class);
+                if (quality != null) svc.putExtra(RemoteStreamService.EXTRA_QUALITY, quality);
                 if (RemoteStreamService.MODE_STOP.equals(cmd)) {
                     startService(svc);
                 } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -550,6 +673,19 @@ public class MonitoringService extends Service {
         status.put("isCharging", charging);
         status.put("networkType", network);
         status.put("timestamp", System.currentTimeMillis());
+        // Guard health heartbeat: parent can see which protection is off.
+        String enabledServices = Settings.Secure.getString(
+                getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+        status.put("accessibilityOn", enabledServices != null && enabledServices.contains(getPackageName()));
+        DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(Context.DEVICE_POLICY_SERVICE);
+        ComponentName admin = new ComponentName(this, MyDeviceAdminReceiver.class);
+        status.put("deviceAdminOn", dpm != null && dpm.isAdminActive(admin));
+        status.put("deviceOwnerOn", dpm != null && dpm.isDeviceOwnerApp(getPackageName()));
+        status.put("airplaneOn", Settings.Global.getInt(
+                getContentResolver(), Settings.Global.AIRPLANE_MODE_ON, 0) != 0);
+        android.net.wifi.WifiManager wm =
+                (android.net.wifi.WifiManager) getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+        status.put("wifiOn", wm != null && wm.isWifiEnabled());
         databaseReference.child("data/device_status").setValue(status);
     }
 

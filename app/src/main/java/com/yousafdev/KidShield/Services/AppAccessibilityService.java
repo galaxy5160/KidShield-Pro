@@ -21,9 +21,22 @@ public class AppAccessibilityService extends AccessibilityService {
     public static final String ACTION_FOREGROUND_APP = "com.yousafdev.KidShield.ACTION_FOREGROUND_APP";
     public static final String EXTRA_PACKAGE_NAME = "packageName";
     private long lastTamperTriggerMs = 0L;
+    private long lastScanMs = 0L;
+    private static final long SCAN_THROTTLE_MS = 800L;
+    private static final int MAX_NODES_PER_SCAN = 400;
 
     @Override
     public void onAccessibilityEvent(AccessibilityEvent event) {
+        try {
+            handleEvent(event);
+        } catch (Exception e) {
+            // Never let a guard scan crash the service: Android then shows
+            // "Not working. Tap for info." and the guard stays dead.
+            Log.e(TAG, "Accessibility event handling failed", e);
+        }
+    }
+
+    private void handleEvent(AccessibilityEvent event) {
         if (event == null || event.getPackageName() == null) return;
         String packageName = event.getPackageName().toString();
 
@@ -37,7 +50,8 @@ public class AppAccessibilityService extends AccessibilityService {
             }
         }
 
-        if (KidPrefs.isNetworkLockEnabled(this) && "com.android.systemui".equals(packageName)) {
+        if ((KidPrefs.isNetworkLockEnabled(this) || KidPrefs.isPanelLockEnabled(this))
+                && "com.android.systemui".equals(packageName)) {
             checkQuickSettingsNetworkGuard(event);
             return;
         }
@@ -66,16 +80,24 @@ public class AppAccessibilityService extends AccessibilityService {
         }
 
         // 2. Expanded Quick Settings panel showing network & airplane tiles
+        if (now - lastScanMs < SCAN_THROTTLE_MS) return;
+        lastScanMs = now;
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) return;
         StringBuilder sb = new StringBuilder();
-        collectText(root, sb, 0);
+        collectText(root, sb, 0, new int[]{0});
+        root.recycle();
         String text = sb.toString().toLowerCase(Locale.ROOT);
 
-        boolean hasAirplane = text.contains("airplane mode") || text.contains("aeroplane mode");
+        boolean hasAirplane = text.contains("airplane mode") || text.contains("aeroplane mode")
+                || text.contains("हवाई जहाज") || text.contains("flight mode");
         boolean hasNetworkTile = text.contains("mobile data") || text.contains("internet")
-                || text.contains("wi-fi") || text.contains("wifi") || text.contains("cellular");
-        if (hasAirplane && hasNetworkTile) {
+                || text.contains("wi-fi") || text.contains("wifi") || text.contains("cellular")
+                || text.contains("मोबाइल डेटा") || text.contains("इंटरनेट");
+        if (KidPrefs.isPanelLockEnabled(this) && (hasAirplane || hasNetworkTile)) {
+            // Parent locked the whole panel: any QS expansion is blocked.
+            triggerQuickSettingsBlock("Child tried to open the locked Quick Settings panel.");
+        } else if (hasAirplane && hasNetworkTile) {
             triggerQuickSettingsBlock("Child expanded Quick Settings network/airplane panel.");
         }
     }
@@ -98,20 +120,28 @@ public class AppAccessibilityService extends AccessibilityService {
     }
 
     private boolean isSettingsOrInstaller(String pkg) {
+        // Realme/ColorOS/OPlus ship their own Settings packages.
         return pkg.equals("com.android.settings")
-                || pkg.equals("com.google.android.packageinstaller")
-                || pkg.equals("com.android.packageinstaller")
+                || pkg.contains("settings")
+                || pkg.startsWith("com.oplus.")
+                || pkg.startsWith("com.coloros.")
+                || pkg.startsWith("com.realme.")
                 || pkg.contains("packageinstaller");
     }
 
     private void checkSettingsTamperAndNetwork(String pkg) {
         long now = System.currentTimeMillis();
         if (now - lastTamperTriggerMs < 2500L) return;
+        // Throttle every scan, not only triggered ones. Scanning the whole
+        // Settings tree on every content change janks/kills the service.
+        if (now - lastScanMs < SCAN_THROTTLE_MS) return;
+        lastScanMs = now;
 
         AccessibilityNodeInfo root = getRootInActiveWindow();
         if (root == null) return;
         StringBuilder sb = new StringBuilder();
-        collectText(root, sb, 0);
+        collectText(root, sb, 0, new int[]{0});
+        root.recycle();
         String text = sb.toString().toLowerCase(Locale.ROOT);
 
         if (KidPrefs.isUninstallProtectionEnabled(this)) {
@@ -120,7 +150,21 @@ public class AppAccessibilityService extends AccessibilityService {
                     || text.contains("deactivate")
                     || text.contains("force stop")
                     || text.contains("device admin")
-                    || text.contains("remove active admin");
+                    || text.contains("remove active admin")
+                    || text.contains("clear data")
+                    || text.contains("clear storage")
+                    || text.contains("disable")
+                    || text.contains("अनइंस्टॉल")
+                    // App Info page itself: PIN before any button race.
+                    // From here child could uninstall, force-stop, clear
+                    // data (PIN resets!), revoke permissions, or cut this
+                    // app's own mobile data / Wi-Fi access.
+                    || text.contains("app info")
+                    || text.contains("application info")
+                    || text.contains("storage & cache")
+                    || text.contains("mobile data & wi-fi")
+                    || text.contains("mobile data and wi-fi")
+                    || text.contains("allow data usage");
 
             if (mentionsApp && mentionsDangerAction) {
                 lastTamperTriggerMs = now;
@@ -135,7 +179,7 @@ public class AppAccessibilityService extends AccessibilityService {
             }
         }
 
-        if (KidPrefs.isNetworkLockEnabled(this) && "com.android.settings".equals(pkg)) {
+        if (KidPrefs.isNetworkLockEnabled(this) && isSettingsOrInstaller(pkg)) {
             boolean networkSettings = text.contains("airplane mode")
                     || text.contains("aeroplane mode")
                     || text.contains("network & internet")
@@ -164,12 +208,17 @@ public class AppAccessibilityService extends AccessibilityService {
         startActivity(pinIntent);
     }
 
-    private void collectText(AccessibilityNodeInfo node, StringBuilder sb, int depth) {
-        if (node == null || depth > 12) return;
+    private void collectText(AccessibilityNodeInfo node, StringBuilder sb, int depth, int[] budget) {
+        if (node == null || depth > 12 || budget[0] >= MAX_NODES_PER_SCAN) return;
+        budget[0]++;
         if (node.getText() != null) sb.append(node.getText()).append(' ');
         if (node.getContentDescription() != null) sb.append(node.getContentDescription()).append(' ');
         for (int i = 0; i < node.getChildCount(); i++) {
-            collectText(node.getChild(i), sb, depth + 1);
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child != null) {
+                collectText(child, sb, depth + 1, budget);
+                child.recycle();
+            }
         }
     }
 
@@ -181,14 +230,21 @@ public class AppAccessibilityService extends AccessibilityService {
     @Override
     protected void onServiceConnected() {
         super.onServiceConnected();
-        AccessibilityServiceInfo info = new AccessibilityServiceInfo();
-        info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-                | AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
-                | AccessibilityEvent.TYPE_VIEW_CLICKED;
-        info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC;
-        info.flags = AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS;
-        info.notificationTimeout = 100;
-        setServiceInfo(info);
+        // Modify the XML-loaded info instead of replacing it. A fresh
+        // AccessibilityServiceInfo loses canRetrieveWindowContent, so
+        // getRootInActiveWindow() returned null and every guard was dead
+        // even though Settings showed the service as enabled.
+        AccessibilityServiceInfo info = getServiceInfo();
+        if (info != null) {
+            info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                    | AccessibilityEvent.TYPE_VIEW_CLICKED;
+            info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC;
+            info.flags |= AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+                    | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+                    | AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+            info.notificationTimeout = 200;
+            setServiceInfo(info);
+        }
         Log.d(TAG, "Accessibility Service Connected");
     }
 }

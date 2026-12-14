@@ -82,6 +82,14 @@ public class ChildDetailActivity extends AppCompatActivity {
         findViewById(R.id.button_alerts).setOnClickListener(v -> launchChildActivity(AlertsActivity.class));
         findViewById(R.id.button_remote_monitor).setOnClickListener(v -> launchChildActivity(RemoteMonitorActivity.class));
 
+        findViewById(R.id.button_language).setOnClickListener(v -> {
+            android.content.SharedPreferences prefs = getSharedPreferences("kidshield_ui", MODE_PRIVATE);
+            boolean hindi = !prefs.getBoolean("hindi", false);
+            prefs.edit().putBoolean("hindi", hindi).apply();
+            applyLanguage(hindi);
+        });
+        applyLanguage(getSharedPreferences("kidshield_ui", MODE_PRIVATE).getBoolean("hindi", false));
+
         toggleLockButton.setOnClickListener(v -> {
             if (childUid == null) return;
             boolean nextState = !isRemoteLocked;
@@ -179,6 +187,20 @@ public class ChildDetailActivity extends AppCompatActivity {
             @Override public void onCancelled(@NonNull DatabaseError error) {}
         });
 
+        childDataRef.child("app_usage").addValueEventListener(new ValueEventListener() {
+            @Override
+            public void onDataChange(@NonNull DataSnapshot snapshot) {
+                java.util.List<com.yousafdev.KidShield.Models.AppUsageEntry> entries = new ArrayList<>();
+                for (DataSnapshot item : snapshot.getChildren()) {
+                    com.yousafdev.KidShield.Models.AppUsageEntry entry =
+                            item.getValue(com.yousafdev.KidShield.Models.AppUsageEntry.class);
+                    if (entry != null) entries.add(entry);
+                }
+                renderUsageChart(entries);
+            }
+            @Override public void onCancelled(@NonNull DatabaseError error) {}
+        });
+
         childDataRef.child("call_logs").addValueEventListener(new ValueEventListener() {
             @Override
             public void onDataChange(@NonNull DataSnapshot snapshot) {
@@ -234,8 +256,63 @@ public class ChildDetailActivity extends AppCompatActivity {
         });
     }
 
+    private boolean hindiUi = false;
+
+    private void applyLanguage(boolean hindi) {
+        hindiUi = hindi;
+        ((Button) findViewById(R.id.button_manage_apps)).setText(hindi ? "ऐप बंद करो" : "App Blocker");
+        ((Button) findViewById(R.id.button_screen_time)).setText(hindi ? "स्क्रीन समय" : "Screen Time");
+        ((Button) findViewById(R.id.button_geofences)).setText(hindi ? "सुरक्षित जगह" : "Safe Zones");
+        ((Button) findViewById(R.id.button_web_filter)).setText(hindi ? "वेब फ़िल्टर" : "Web Filter");
+        ((Button) findViewById(R.id.button_alerts)).setText(hindi ? "अलर्ट" : "Alerts & Notifs");
+        ((Button) findViewById(R.id.button_remote_monitor)).setText(hindi ? "लाइव देखो" : "Live Monitor");
+        ((TextView) findViewById(R.id.textView_call_log_title)).setText(hindi ? "हाल की कॉल" : "Recent Calls");
+        ((TextView) findViewById(R.id.textView_sms_log_title)).setText(hindi ? "हाल के SMS" : "Recent SMS");
+        updateStatusBanner();
+    }
+
+    private void renderUsageChart(java.util.List<com.yousafdev.KidShield.Models.AppUsageEntry> entries) {
+        android.widget.LinearLayout chart = findViewById(R.id.layout_usage_chart);
+        if (chart == null) return;
+        chart.removeAllViews();
+        TextView heading = new TextView(this);
+        heading.setText(hindiUi ? "आज सबसे ज़्यादा इस्तेमाल हुए ऐप" : "Top apps today");
+        heading.setTextColor(Color.parseColor("#E2E8F0"));
+        heading.setTextSize(15f);
+        heading.setTypeface(null, android.graphics.Typeface.BOLD);
+        chart.addView(heading);
+        entries.sort((a, b) -> Long.compare(b.usageMinutes, a.usageMinutes));
+        long max = entries.isEmpty() ? 1 : Math.max(1, entries.get(0).usageMinutes);
+        int shown = 0;
+        for (com.yousafdev.KidShield.Models.AppUsageEntry e : entries) {
+            if (shown++ >= 5) break;
+            TextView label = new TextView(this);
+            label.setText(e.appName + " — " + e.usageMinutes + " min");
+            label.setTextColor(Color.parseColor("#A0AEC0"));
+            label.setTextSize(13f);
+            label.setPadding(0, 8, 0, 2);
+            chart.addView(label);
+            android.view.View bar = new android.view.View(this);
+            int width = (int) (getResources().getDisplayMetrics().widthPixels * 0.75f * e.usageMinutes / max);
+            android.widget.LinearLayout.LayoutParams lp =
+                    new android.widget.LinearLayout.LayoutParams(Math.max(24, width), 14);
+            bar.setLayoutParams(lp);
+            bar.setBackgroundColor(Color.parseColor("#4299E1"));
+            chart.addView(bar);
+        }
+        if (entries.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText(hindiUi ? "अभी कोई डेटा नहीं" : "No usage data yet");
+            empty.setTextColor(Color.parseColor("#A0AEC0"));
+            chart.addView(empty);
+        }
+    }
+
     private void updateStatusBanner() {
-        statusTextView.setText("Battery: " + batteryText + "  |  Net: " + networkText + "  |  Screen: " + todayScreenMinutes + " min");
+        if (statusTextView == null) return;
+        statusTextView.setText(hindiUi
+                ? "बैटरी: " + batteryText + "  |  नेट: " + networkText + "  |  स्क्रीन: " + todayScreenMinutes + " मिनट"
+                : "Battery: " + batteryText + "  |  Net: " + networkText + "  |  Screen: " + todayScreenMinutes + " min");
     }
 
     @Override

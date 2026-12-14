@@ -41,6 +41,29 @@
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toBottomOf="@id/textView_child_detail_title" />
 
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/button_language"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="24dp"
+            android:layout_marginTop="8dp"
+            android:text="हिंदी / English"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/textView_device_status" />
+
+        <LinearLayout
+            android:id="@+id/layout_usage_chart"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="24dp"
+            android:layout_marginTop="8dp"
+            android:background="@color/kidshield_surface_dark"
+            android:orientation="vertical"
+            android:padding="12dp"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/button_language" />
+
         <org.osmdroid.views.MapView
             android:id="@+id/mapView"
             android:layout_width="0dp"
@@ -48,7 +71,7 @@
             android:layout_marginTop="12dp"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@id/textView_device_status" />
+            app:layout_constraintTop_toBottomOf="@id/layout_usage_chart" />
 
         <LinearLayout
             android:id="@+id/layout_actions"

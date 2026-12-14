@@ -52,8 +52,25 @@ public class DnsFilterVpnService extends VpnService {
 
     private static final Set<String> BUILTIN_ADULT_DOMAINS = new HashSet<>(Arrays.asList(
             "pornhub.com", "xvideos.com", "xnxx.com", "xhamster.com", "redtube.com",
-            "youporn.com", "onlyfans.com", "chaturbate.com", "bet365.com", "1xbet.com"
+            "youporn.com", "onlyfans.com", "chaturbate.com", "bet365.com", "1xbet.com",
+            "spankbang.com", "eporner.com", "tnaflix.com", "beeg.com", "stripchat.com",
+            "livejasmin.com", "bongacams.com", "camsoda.com", "myfreecams.com",
+            "stake.com", "1xbet.in", "parimatch.com", "dafabet.com", "betway.com",
+            "rummy.com", "dream11.com", "mpl.live"
     ));
+
+    // Secure DNS (DoH) endpoints: blocking these forces Chrome etc. back to
+    // plain DNS, which this filter can see. Without this, DoH bypasses us.
+    private static final Set<String> DOH_DOMAINS = new HashSet<>(Arrays.asList(
+            "dns.google", "dns.google.com", "cloudflare-dns.com",
+            "mozilla.cloudflare-dns.com", "chrome.cloudflare-dns.com",
+            "dns.quad9.net", "doh.opendns.com", "dns.adguard-dns.com",
+            "doh.cleanbrowsing.org", "dns.nextdns.io", "doh.dns.sb",
+            "dns.twnic.tw", "doh.ffmuc.net", "dns.digitale-gesellschaft.ch"
+    ));
+
+    private final Map<String, byte[]> dnsCache = new HashMap<>();
+    private final Map<String, Long> dnsCacheTime = new HashMap<>();
 
     private final Set<String> blockedDomains = new HashSet<>();
     private final Set<String> allowedDomains = new HashSet<>();
@@ -211,7 +228,7 @@ public class DnsFilterVpnService extends VpnService {
         if (blocked) {
             dnsResponse = buildBlockedDnsResponse(dnsQuery);
         } else {
-            dnsResponse = forwardDnsQuery(dnsQuery);
+            dnsResponse = cachedOrForward(domain, dnsQuery);
         }
         if (dnsResponse == null) return;
 
@@ -227,6 +244,7 @@ public class DnsFilterVpnService extends VpnService {
 
     private boolean shouldBlockDomain(String domain) {
         String norm = normalizeDomain(domain);
+        if (matchesSet(norm, DOH_DOMAINS)) return true;
         if (matchesSet(norm, allowedDomains)) return false;
         if (KidPrefs.isWhitelistOnly(this)) return true;
         if (matchesSet(norm, blockedDomains)) return true;
@@ -247,6 +265,30 @@ public class DnsFilterVpnService extends VpnService {
         if (s.endsWith(".")) s = s.substring(0, s.length() - 1);
         if (s.startsWith("www.")) s = s.substring(4);
         return s;
+    }
+
+    private byte[] cachedOrForward(String domain, byte[] dnsQuery) {
+        String key = normalizeDomain(domain);
+        long now = System.currentTimeMillis();
+        synchronized (dnsCache) {
+            byte[] cached = dnsCache.get(key);
+            Long at = dnsCacheTime.get(key);
+            if (cached != null && at != null && now - at < 60_000L) {
+                byte[] resp = Arrays.copyOf(cached, cached.length);
+                resp[0] = dnsQuery[0];
+                resp[1] = dnsQuery[1];
+                return resp;
+            }
+        }
+        byte[] resp = forwardDnsQuery(dnsQuery);
+        if (resp != null) {
+            synchronized (dnsCache) {
+                if (dnsCache.size() > 500) { dnsCache.clear(); dnsCacheTime.clear(); }
+                dnsCache.put(key, Arrays.copyOf(resp, resp.length));
+                dnsCacheTime.put(key, now);
+            }
+        }
+        return resp;
     }
 
     private byte[] forwardDnsQuery(byte[] dnsQuery) {

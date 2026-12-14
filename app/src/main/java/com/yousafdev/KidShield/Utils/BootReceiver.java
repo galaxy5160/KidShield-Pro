@@ -16,7 +16,9 @@ import java.util.concurrent.TimeUnit;
 public class BootReceiver extends BroadcastReceiver {
 
     private static final String TAG = "BootReceiver";
-    private static final long SYNC_INTERVAL = TimeUnit.MINUTES.toMillis(1);
+    // 15-minute light sync. The old 1-minute full sync rewrote call/SMS/app
+    // lists every minute and ate battery, data and Firebase writes.
+    private static final long SYNC_INTERVAL = TimeUnit.MINUTES.toMillis(15);
 
     @Override
     public void onReceive(Context context, Intent intent) {

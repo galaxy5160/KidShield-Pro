@@ -30,13 +30,34 @@ public class PinLockActivity extends AppCompatActivity {
         applyReason(getIntent());
 
         verifyBtn.setOnClickListener(v -> {
+            long lockedUntil = KidPrefs.pinLockedUntil(this);
+            if (lockedUntil > 0) {
+                long mins = Math.max(1, (lockedUntil - System.currentTimeMillis()) / 60_000L);
+                Toast.makeText(this, "Bahut galat PIN. " + mins + " minute baad try karo.", Toast.LENGTH_LONG).show();
+                pinInput.setText("");
+                return;
+            }
             String entered = pinInput.getText().toString().trim();
+            if (!KidPrefs.isPinSet(this)) {
+                Toast.makeText(this, "Parent PIN abhi set nahi hai. Parent app se PIN set karo.", Toast.LENGTH_LONG).show();
+                pinInput.setText("");
+                return;
+            }
             if (entered.equals(KidPrefs.getParentPin(this))) {
+                KidPrefs.clearPinFailures(this);
                 KidPrefs.grantTemporaryPinBypass(this, 60_000L);
                 Toast.makeText(this, "Unlocked for 60 seconds", Toast.LENGTH_SHORT).show();
                 finish();
             } else {
-                Toast.makeText(this, "Incorrect Parent PIN", Toast.LENGTH_SHORT).show();
+                boolean locked = KidPrefs.recordPinFailure(this);
+                if (locked) {
+                    com.yousafdev.KidShield.Utils.AlertReporter.sendAlert(
+                            "TAMPER", "Parent PIN Brute-Force Blocked",
+                            "5 wrong Parent PIN attempts. PIN entry locked for 5 minutes.", "HIGH");
+                    Toast.makeText(this, "5 galat PIN. 5 minute ke liye lock.", Toast.LENGTH_LONG).show();
+                } else {
+                    Toast.makeText(this, "Incorrect Parent PIN", Toast.LENGTH_SHORT).show();
+                }
                 pinInput.setText("");
             }
         });
