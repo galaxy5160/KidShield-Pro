@@ -14,13 +14,6 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
-import com.google.android.gms.maps.CameraUpdateFactory;
-import com.google.android.gms.maps.GoogleMap;
-import com.google.android.gms.maps.MapView;
-import com.google.android.gms.maps.OnMapReadyCallback;
-import com.google.android.gms.maps.model.LatLng;
-import com.google.android.gms.maps.model.MarkerOptions;
-import com.google.android.gms.maps.model.PolylineOptions;
 import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.DatabaseReference;
@@ -32,14 +25,20 @@ import com.yousafdev.KidShield.Models.CallLogEntry;
 import com.yousafdev.KidShield.Models.SmsLogEntry;
 import com.yousafdev.KidShield.R;
 
+import org.osmdroid.config.Configuration;
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory;
+import org.osmdroid.util.GeoPoint;
+import org.osmdroid.views.MapView;
+import org.osmdroid.views.overlay.Marker;
+import org.osmdroid.views.overlay.Polyline;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
-public class ChildDetailActivity extends AppCompatActivity implements OnMapReadyCallback {
+public class ChildDetailActivity extends AppCompatActivity {
 
     private MapView mapView;
-    private GoogleMap googleMap;
     private String childUid;
 
     private RecyclerView callLogRecyclerView, smsLogRecyclerView;
@@ -59,6 +58,7 @@ public class ChildDetailActivity extends AppCompatActivity implements OnMapReady
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Configuration.getInstance().setUserAgentValue(getPackageName());
         setContentView(R.layout.activity_child_detail);
 
         childUid = getIntent().getStringExtra("CHILD_UID");
@@ -71,8 +71,9 @@ public class ChildDetailActivity extends AppCompatActivity implements OnMapReady
         toggleLockButton = findViewById(R.id.button_toggle_lock);
 
         mapView = findViewById(R.id.mapView);
-        mapView.onCreate(savedInstanceState);
-        mapView.getMapAsync(this);
+        mapView.setTileSource(TileSourceFactory.MAPNIK);
+        mapView.setMultiTouchControls(true);
+        mapView.getController().setZoom(15.0);
 
         findViewById(R.id.button_manage_apps).setOnClickListener(v -> launchChildActivity(AppBlockerActivity.class));
         findViewById(R.id.button_screen_time).setOnClickListener(v -> launchChildActivity(ScreenTimeActivity.class));
@@ -116,12 +117,6 @@ public class ChildDetailActivity extends AppCompatActivity implements OnMapReady
         smsLogRecyclerView.setAdapter(smsLogAdapter);
     }
 
-    @Override
-    public void onMapReady(@NonNull GoogleMap map) {
-        googleMap = map;
-        googleMap.getUiSettings().setZoomControlsEnabled(true);
-    }
-
     private void listenForDataChanges() {
         DatabaseReference userRef = FirebaseDatabase.getInstance().getReference("users").child(childUid);
         DatabaseReference childDataRef = userRef.child("data");
@@ -163,14 +158,19 @@ public class ChildDetailActivity extends AppCompatActivity implements OnMapReady
         childDataRef.child("location").addValueEventListener(new ValueEventListener() {
             @Override
             public void onDataChange(@NonNull DataSnapshot snapshot) {
-                if (snapshot.exists() && googleMap != null) {
+                if (snapshot.exists() && mapView != null) {
                     Double lat = snapshot.child("latitude").getValue(Double.class);
                     Double lon = snapshot.child("longitude").getValue(Double.class);
                     if (lat != null && lon != null) {
-                        LatLng childLocation = new LatLng(lat, lon);
-                        googleMap.clear();
-                        googleMap.addMarker(new MarkerOptions().position(childLocation).title("Current Location"));
-                        googleMap.moveCamera(CameraUpdateFactory.newLatLngZoom(childLocation, 15f));
+                        GeoPoint childLocation = new GeoPoint(lat, lon);
+                        mapView.getOverlays().clear();
+                        Marker marker = new Marker(mapView);
+                        marker.setPosition(childLocation);
+                        marker.setTitle("Current Location");
+                        marker.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM);
+                        mapView.getOverlays().add(marker);
+                        mapView.getController().setCenter(childLocation);
+                        mapView.invalidate();
                         loadLocationHistoryTrail(childDataRef);
                     }
                 }
@@ -212,16 +212,23 @@ public class ChildDetailActivity extends AppCompatActivity implements OnMapReady
         childDataRef.child("location_history").limitToLast(30).addListenerForSingleValueEvent(new ValueEventListener() {
             @Override
             public void onDataChange(@NonNull DataSnapshot snapshot) {
-                if (googleMap == null) return;
-                PolylineOptions line = new PolylineOptions().color(Color.CYAN).width(6f);
+                if (mapView == null) return;
+                List<GeoPoint> points = new ArrayList<>();
                 for (DataSnapshot pt : snapshot.getChildren()) {
                     Double lat = pt.child("latitude").getValue(Double.class);
                     Double lon = pt.child("longitude").getValue(Double.class);
                     if (lat != null && lon != null) {
-                        line.add(new LatLng(lat, lon));
+                        points.add(new GeoPoint(lat, lon));
                     }
                 }
-                googleMap.addPolyline(line);
+                if (!points.isEmpty()) {
+                    Polyline line = new Polyline();
+                    line.setPoints(points);
+                    line.getOutlinePaint().setColor(Color.parseColor("#4299E1"));
+                    line.getOutlinePaint().setStrokeWidth(7f);
+                    mapView.getOverlays().add(0, line);
+                    mapView.invalidate();
+                }
             }
             @Override public void onCancelled(@NonNull DatabaseError error) {}
         });
@@ -231,10 +238,15 @@ public class ChildDetailActivity extends AppCompatActivity implements OnMapReady
         statusTextView.setText("Battery: " + batteryText + "  |  Net: " + networkText + "  |  Screen: " + todayScreenMinutes + " min");
     }
 
-    @Override protected void onResume() { super.onResume(); mapView.onResume(); }
-    @Override protected void onStart() { super.onStart(); mapView.onStart(); }
-    @Override protected void onStop() { super.onStop(); mapView.onStop(); }
-    @Override protected void onPause() { super.onPause(); mapView.onPause(); }
-    @Override protected void onDestroy() { super.onDestroy(); mapView.onDestroy(); }
-    @Override public void onLowMemory() { super.onLowMemory(); mapView.onLowMemory(); }
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (mapView != null) mapView.onResume();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (mapView != null) mapView.onPause();
+    }
 }

@@ -22,7 +22,7 @@
         android:textColor="@color/kidshield_text_secondary"
         android:textSize="13sp" />
 
-    <com.google.android.gms.maps.MapView
+    <org.osmdroid.views.MapView
         android:id="@+id/mapView_geofence"
         android:layout_width="match_parent"
         android:layout_height="220dp"

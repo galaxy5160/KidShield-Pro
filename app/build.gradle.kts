@@ -44,7 +44,7 @@ dependencies {
     implementation(libs.googleid)
     implementation(libs.firebase.database)
     implementation(libs.play.services.location)
-    implementation(libs.play.services.maps)
+    implementation(libs.osmdroid.android)
     implementation(libs.stream.webrtc)
     testImplementation(libs.junit)
     androidTestImplementation(libs.ext.junit)

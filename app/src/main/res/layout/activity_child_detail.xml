@@ -41,7 +41,7 @@
             app:layout_constraintStart_toStartOf="parent"
             app:layout_constraintTop_toBottomOf="@id/textView_child_detail_title" />
 
-        <com.google.android.gms.maps.MapView
+        <org.osmdroid.views.MapView
             android:id="@+id/mapView"
             android:layout_width="0dp"
             android:layout_height="240dp"

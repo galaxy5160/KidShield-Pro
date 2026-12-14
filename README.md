@@ -116,24 +116,9 @@ cd KidShield
    * Use package name: `com.yousafdev.KidShield`
    * Download `google-services.json` and place it in `KidShield/app/`
 
-### ✅ Step 3: Google Maps API Key
+### ✅ Step 3: Maps (No API Key Required)
 
-1. Go to [Google Cloud Console](https://console.cloud.google.com/)
-2. Enable **Maps SDK for Android**
-3. Create and restrict an **API Key**:
-
-   * Restrict to package `com.yousafdev.KidShield`
-   * Add your debug SHA-1 key
-4. Insert API key in `AndroidManifest.xml`:
-
-```xml
-<meta-data
-    android:name="com.google.android.geo.API_KEY"
-    android:value="YOUR_API_KEY_HERE" />
-```
-
-⚠️ Only replace YOUR_API_KEY_HERE with your actual API key.
-Do NOT modify com.google.android.geo.API_KEY.
+Maps and Geofencing use **OpenStreetMap (`osmdroid`)**, so no Google Maps API key or billing setup is needed!
 
 ### ✅ Step 4: Build & Run
 

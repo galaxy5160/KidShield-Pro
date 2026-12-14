@@ -11,13 +11,6 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
-import com.google.android.gms.maps.CameraUpdateFactory;
-import com.google.android.gms.maps.GoogleMap;
-import com.google.android.gms.maps.MapView;
-import com.google.android.gms.maps.OnMapReadyCallback;
-import com.google.android.gms.maps.model.CircleOptions;
-import com.google.android.gms.maps.model.LatLng;
-import com.google.android.gms.maps.model.MarkerOptions;
 import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.DatabaseReference;
@@ -27,15 +20,23 @@ import com.yousafdev.KidShield.Adapters.SimpleRowAdapter;
 import com.yousafdev.KidShield.Models.GeofenceZone;
 import com.yousafdev.KidShield.R;
 
+import org.osmdroid.config.Configuration;
+import org.osmdroid.events.MapEventsReceiver;
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory;
+import org.osmdroid.util.GeoPoint;
+import org.osmdroid.views.MapView;
+import org.osmdroid.views.overlay.MapEventsOverlay;
+import org.osmdroid.views.overlay.Marker;
+import org.osmdroid.views.overlay.Polygon;
+
 import java.util.ArrayList;
 import java.util.List;
 
-public class GeofenceActivity extends AppCompatActivity implements OnMapReadyCallback {
+public class GeofenceActivity extends AppCompatActivity {
 
     private MapView mapView;
-    private GoogleMap googleMap;
     private DatabaseReference childRef;
-    private LatLng selectedLatLng;
+    private GeoPoint selectedPoint;
     private EditText nameInput, radiusInput;
 
     private final List<SimpleRowAdapter.RowItem> zoneRows = new ArrayList<>();
@@ -45,6 +46,7 @@ public class GeofenceActivity extends AppCompatActivity implements OnMapReadyCal
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        Configuration.getInstance().setUserAgentValue(getPackageName());
         setContentView(R.layout.activity_geofence);
 
         String childUid = getIntent().getStringExtra("CHILD_UID");
@@ -59,8 +61,9 @@ public class GeofenceActivity extends AppCompatActivity implements OnMapReadyCal
         Button addBtn = findViewById(R.id.button_add_geofence);
 
         mapView = findViewById(R.id.mapView_geofence);
-        mapView.onCreate(savedInstanceState);
-        mapView.getMapAsync(this);
+        mapView.setTileSource(TileSourceFactory.MAPNIK);
+        mapView.setMultiTouchControls(true);
+        mapView.getController().setZoom(15.0);
 
         RecyclerView rv = findViewById(R.id.recyclerView_geofences);
         rv.setLayoutManager(new LinearLayoutManager(this));
@@ -71,27 +74,21 @@ public class GeofenceActivity extends AppCompatActivity implements OnMapReadyCal
         rv.setAdapter(adapter);
 
         addBtn.setOnClickListener(v -> addGeofence());
+
+        loadInitialChildLocation();
         listenGeofences();
     }
 
-    @Override
-    public void onMapReady(@NonNull GoogleMap map) {
-        googleMap = map;
-        googleMap.getUiSettings().setZoomControlsEnabled(true);
-        googleMap.setOnMapClickListener(latLng -> {
-            selectedLatLng = latLng;
-            redrawMap();
-        });
-
+    private void loadInitialChildLocation() {
         childRef.child("data").child("location").addListenerForSingleValueEvent(new ValueEventListener() {
             @Override
             public void onDataChange(@NonNull DataSnapshot snapshot) {
                 Double lat = snapshot.child("latitude").getValue(Double.class);
                 Double lon = snapshot.child("longitude").getValue(Double.class);
-                if (lat != null && lon != null && googleMap != null) {
-                    LatLng cur = new LatLng(lat, lon);
-                    if (selectedLatLng == null) selectedLatLng = cur;
-                    googleMap.moveCamera(CameraUpdateFactory.newLatLngZoom(cur, 15f));
+                if (lat != null && lon != null && mapView != null) {
+                    GeoPoint cur = new GeoPoint(lat, lon);
+                    if (selectedPoint == null) selectedPoint = cur;
+                    mapView.getController().setCenter(cur);
                     redrawMap();
                 }
             }
@@ -100,7 +97,7 @@ public class GeofenceActivity extends AppCompatActivity implements OnMapReadyCal
     }
 
     private void addGeofence() {
-        if (selectedLatLng == null) {
+        if (selectedPoint == null) {
             Toast.makeText(this, "Tap on map to pick a location first", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -112,7 +109,7 @@ public class GeofenceActivity extends AppCompatActivity implements OnMapReadyCal
         } catch (Exception ignored) {}
 
         DatabaseReference ref = childRef.child("geofences").push();
-        GeofenceZone zone = new GeofenceZone(ref.getKey(), name, selectedLatLng.latitude, selectedLatLng.longitude, radius, true);
+        GeofenceZone zone = new GeofenceZone(ref.getKey(), name, selectedPoint.getLatitude(), selectedPoint.getLongitude(), radius, true);
         ref.setValue(zone);
         nameInput.setText("");
         Toast.makeText(this, "Safe Zone added", Toast.LENGTH_SHORT).show();
@@ -144,27 +141,59 @@ public class GeofenceActivity extends AppCompatActivity implements OnMapReadyCal
     }
 
     private void redrawMap() {
-        if (googleMap == null) return;
-        googleMap.clear();
-        if (selectedLatLng != null) {
-            googleMap.addMarker(new MarkerOptions().position(selectedLatLng).title("Selected Center"));
+        if (mapView == null) return;
+        mapView.getOverlays().clear();
+
+        MapEventsOverlay tapOverlay = new MapEventsOverlay(new MapEventsReceiver() {
+            @Override
+            public boolean singleTapConfirmedHelper(GeoPoint p) {
+                selectedPoint = p;
+                redrawMap();
+                return true;
+            }
+
+            @Override
+            public boolean longPressHelper(GeoPoint p) {
+                return false;
+            }
+        });
+        mapView.getOverlays().add(tapOverlay);
+
+        if (selectedPoint != null) {
+            Marker sel = new Marker(mapView);
+            sel.setPosition(selectedPoint);
+            sel.setTitle("Selected Center");
+            sel.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM);
+            mapView.getOverlays().add(sel);
         }
+
         for (GeofenceZone z : zones) {
-            LatLng center = new LatLng(z.latitude, z.longitude);
-            googleMap.addMarker(new MarkerOptions().position(center).title(z.name));
-            googleMap.addCircle(new CircleOptions()
-                    .center(center)
-                    .radius(z.radiusMeters)
-                    .strokeColor(Color.parseColor("#4299E1"))
-                    .fillColor(Color.argb(60, 66, 153, 225))
-                    .strokeWidth(3f));
+            GeoPoint center = new GeoPoint(z.latitude, z.longitude);
+            Polygon circle = new Polygon(mapView);
+            circle.setPoints(Polygon.pointsAsCircle(center, z.radiusMeters));
+            circle.getFillPaint().setColor(Color.argb(60, 66, 153, 225));
+            circle.getOutlinePaint().setColor(Color.parseColor("#4299E1"));
+            circle.getOutlinePaint().setStrokeWidth(3f);
+            mapView.getOverlays().add(circle);
+
+            Marker m = new Marker(mapView);
+            m.setPosition(center);
+            m.setTitle(z.name);
+            m.setAnchor(Marker.ANCHOR_CENTER, Marker.ANCHOR_BOTTOM);
+            mapView.getOverlays().add(m);
         }
+        mapView.invalidate();
     }
 
-    @Override protected void onResume() { super.onResume(); mapView.onResume(); }
-    @Override protected void onStart() { super.onStart(); mapView.onStart(); }
-    @Override protected void onStop() { super.onStop(); mapView.onStop(); }
-    @Override protected void onPause() { super.onPause(); mapView.onPause(); }
-    @Override protected void onDestroy() { super.onDestroy(); mapView.onDestroy(); }
-    @Override public void onLowMemory() { super.onLowMemory(); mapView.onLowMemory(); }
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (mapView != null) mapView.onResume();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (mapView != null) mapView.onPause();
+    }
 }
