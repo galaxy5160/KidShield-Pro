@@ -8,6 +8,8 @@ public final class KidPrefs {
     private static final String PREFS = "kidshield_prefs";
     private static final String KEY_PIN = "parent_pin";
     private static final String KEY_UNINSTALL_PROTECT = "uninstall_protect";
+    private static final String KEY_NETWORK_LOCK = "network_lock";
+    private static final String KEY_BYPASS_UNTIL = "pin_bypass_until";
     private static final String KEY_VPN_ENABLED = "vpn_enabled";
     private static final String KEY_ADULT_FILTER = "adult_filter";
     private static final String KEY_WHITELIST_ONLY = "whitelist_only";
@@ -29,11 +31,27 @@ public final class KidPrefs {
     }
 
     public static boolean isUninstallProtectionEnabled(Context ctx) {
-        return prefs(ctx).getBoolean(KEY_UNINSTALL_PROTECT, true);
+        return prefs(ctx).getBoolean(KEY_UNINSTALL_PROTECT, true) && !isPinBypassActive(ctx);
     }
 
     public static void setUninstallProtectionEnabled(Context ctx, boolean enabled) {
         prefs(ctx).edit().putBoolean(KEY_UNINSTALL_PROTECT, enabled).apply();
+    }
+
+    public static boolean isNetworkLockEnabled(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_NETWORK_LOCK, true) && !isPinBypassActive(ctx);
+    }
+
+    public static void setNetworkLockEnabled(Context ctx, boolean enabled) {
+        prefs(ctx).edit().putBoolean(KEY_NETWORK_LOCK, enabled).apply();
+    }
+
+    public static void grantTemporaryPinBypass(Context ctx, long durationMs) {
+        prefs(ctx).edit().putLong(KEY_BYPASS_UNTIL, System.currentTimeMillis() + durationMs).apply();
+    }
+
+    public static boolean isPinBypassActive(Context ctx) {
+        return System.currentTimeMillis() < prefs(ctx).getLong(KEY_BYPASS_UNTIL, 0L);
     }
 
     public static boolean isVpnEnabled(Context ctx) {

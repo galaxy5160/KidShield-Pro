@@ -90,6 +90,14 @@
             android:text="Uninstall &amp; Tamper Protection"
             android:textColor="@color/kidshield_text_primary" />
 
+        <com.google.android.material.switchmaterial.SwitchMaterial
+            android:id="@+id/switch_network_lock"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:checked="true"
+            android:text="Lock Wi-Fi, Mobile Data &amp; Airplane Mode"
+            android:textColor="@color/kidshield_text_primary" />
+
         <EditText
             android:id="@+id/editText_parent_pin"
             android:layout_width="match_parent"

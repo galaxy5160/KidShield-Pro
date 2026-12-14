@@ -19,12 +19,18 @@ import android.content.pm.ServiceInfo;
 import android.database.Cursor;
 import android.location.Location;
 import android.net.ConnectivityManager;
+import android.net.Network;
 import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.net.VpnService;
 import android.os.BatteryManager;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
+import android.os.UserManager;
 import android.provider.CallLog;
+import android.provider.Settings;
 import android.provider.Telephony;
 import android.util.Log;
 
@@ -46,6 +52,7 @@ import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.FirebaseDatabase;
 import com.google.firebase.database.ValueEventListener;
 import com.yousafdev.KidShield.Activities.BlockedScreenActivity;
+import com.yousafdev.KidShield.Activities.PinLockActivity;
 import com.yousafdev.KidShield.Models.AppUsageEntry;
 import com.yousafdev.KidShield.Models.GeofenceZone;
 import com.yousafdev.KidShield.Models.ScreenTimeRule;
@@ -81,10 +88,16 @@ public class MonitoringService extends Service {
     private final HashSet<String> blockedApps = new HashSet<>();
     private final Map<String, Long> appLimitsMinutes = new HashMap<>();
     private final List<GeofenceZone> geofenceZones = new ArrayList<>();
-    private ScreenTimeRule screenTimeRule = new ScreenTimeRule(0, false, "22:00", "06:30", false, true);
+    private ScreenTimeRule screenTimeRule = new ScreenTimeRule(0, false, "22:00", "06:30", false, true, true);
 
     private String lastForegroundApp = "";
     private AppEventReceiver appEventReceiver;
+    private AirplaneReceiver airplaneReceiver;
+    private ConnectivityManager connectivityManager;
+    private ConnectivityManager.NetworkCallback networkCallback;
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Runnable offlineCheckRunnable = this::enforceNetworkAndAirplaneGuard;
+
     private double lastSavedLat = Double.NaN;
     private double lastSavedLon = Double.NaN;
     private long lastHistorySaveMs = 0L;
@@ -121,6 +134,8 @@ public class MonitoringService extends Service {
         } else {
             registerReceiver(appEventReceiver, filter);
         }
+
+        registerNetworkAndAirplaneWatchers();
     }
 
     @Override
@@ -148,6 +163,89 @@ public class MonitoringService extends Service {
         }
 
         return START_STICKY;
+    }
+
+    private void registerNetworkAndAirplaneWatchers() {
+        airplaneReceiver = new AirplaneReceiver();
+        IntentFilter airFilter = new IntentFilter(Intent.ACTION_AIRPLANE_MODE_CHANGED);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(airplaneReceiver, airFilter, RECEIVER_EXPORTED);
+        } else {
+            registerReceiver(airplaneReceiver, airFilter);
+        }
+
+        connectivityManager = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (connectivityManager != null) {
+            networkCallback = new ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(@NonNull Network network) {
+                    mainHandler.removeCallbacks(offlineCheckRunnable);
+                }
+
+                @Override
+                public void onLost(@NonNull Network network) {
+                    scheduleOfflineCheck();
+                }
+            };
+            try {
+                NetworkRequest req = new NetworkRequest.Builder()
+                        .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                        .build();
+                connectivityManager.registerNetworkCallback(req, networkCallback);
+            } catch (Exception e) {
+                Log.w(TAG, "NetworkCallback registration failed", e);
+            }
+        }
+    }
+
+    private void scheduleOfflineCheck() {
+        mainHandler.removeCallbacks(offlineCheckRunnable);
+        mainHandler.postDelayed(offlineCheckRunnable, 3500L);
+    }
+
+    private void enforceNetworkAndAirplaneGuard() {
+        if (!KidPrefs.isNetworkLockEnabled(this)) return;
+
+        boolean airplaneOn = Settings.Global.getInt(getContentResolver(), Settings.Global.AIRPLANE_MODE_ON, 0) != 0;
+        boolean hasInternet = !"Offline".equals(getNetworkType());
+
+        if (airplaneOn) {
+            AlertReporter.sendAlert("TAMPER", "Airplane Mode Enabled", "Child device was switched to Airplane Mode.", "HIGH");
+            launchNetworkPinLock("Airplane Mode is ON. Turn Airplane Mode OFF or enter Parent PIN to use this phone.");
+        } else if (!hasInternet) {
+            launchNetworkPinLock("Wi-Fi & Mobile Data are OFF. Reconnect to the internet or enter Parent PIN.");
+        }
+    }
+
+    private void launchNetworkPinLock(String reason) {
+        Intent intent = new Intent(getApplicationContext(), PinLockActivity.class);
+        intent.putExtra(PinLockActivity.EXTRA_LOCK_REASON, reason);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        startActivity(intent);
+    }
+
+    private void applyDeviceOwnerRestrictionsIfAvailable(boolean enableLock) {
+        try {
+            DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(Context.DEVICE_POLICY_SERVICE);
+            ComponentName admin = new ComponentName(this, MyDeviceAdminReceiver.class);
+            if (dpm != null && dpm.isDeviceOwnerApp(getPackageName())) {
+                if (enableLock) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        dpm.addUserRestriction(admin, UserManager.DISALLOW_AIRPLANE_MODE);
+                    }
+                    dpm.addUserRestriction(admin, UserManager.DISALLOW_CONFIG_WIFI);
+                    dpm.addUserRestriction(admin, UserManager.DISALLOW_CONFIG_MOBILE_NETWORKS);
+                } else {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        dpm.clearUserRestriction(admin, UserManager.DISALLOW_AIRPLANE_MODE);
+                    }
+                    dpm.clearUserRestriction(admin, UserManager.DISALLOW_CONFIG_WIFI);
+                    dpm.clearUserRestriction(admin, UserManager.DISALLOW_CONFIG_MOBILE_NETWORKS);
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "DeviceOwner restriction check skipped", e);
+        }
     }
 
     private void performDataSync() {
@@ -184,6 +282,8 @@ public class MonitoringService extends Service {
                 if (rule != null) {
                     screenTimeRule = rule;
                     KidPrefs.setUninstallProtectionEnabled(MonitoringService.this, rule.uninstallProtection);
+                    KidPrefs.setNetworkLockEnabled(MonitoringService.this, rule.networkLockEnabled);
+                    applyDeviceOwnerRestrictionsIfAvailable(rule.networkLockEnabled);
                     if (rule.remoteLockNow) {
                         lockDeviceNow();
                     }
@@ -342,10 +442,19 @@ public class MonitoringService extends Service {
             lastForegroundApp = currentApp;
             return;
         }
-        // Always allow launcher so user isn't stuck in a loop when going home
         if (isLauncherPackage(currentApp)) {
             lastForegroundApp = currentApp;
             return;
+        }
+
+        // Also enforce offline/airplane lock whenever child opens any app
+        if (KidPrefs.isNetworkLockEnabled(this)) {
+            boolean airplaneOn = Settings.Global.getInt(getContentResolver(), Settings.Global.AIRPLANE_MODE_ON, 0) != 0;
+            if (airplaneOn || "Offline".equals(getNetworkType())) {
+                enforceNetworkAndAirplaneGuard();
+                lastForegroundApp = currentApp;
+                return;
+            }
         }
 
         if (screenTimeRule.remoteLockNow) {
@@ -487,7 +596,6 @@ public class MonitoringService extends Service {
             locationData.put("timestamp", now);
             databaseReference.child("data/location").setValue(locationData);
 
-            // Save location history if moved > 40m or > 10 min elapsed
             float[] dist = new float[1];
             boolean movedEnough = Double.isNaN(lastSavedLat);
             if (!movedEnough) {
@@ -606,8 +714,17 @@ public class MonitoringService extends Service {
     @Override
     public void onDestroy() {
         super.onDestroy();
+        mainHandler.removeCallbacks(offlineCheckRunnable);
         try {
             unregisterReceiver(appEventReceiver);
+        } catch (Exception ignored) {}
+        try {
+            unregisterReceiver(airplaneReceiver);
+        } catch (Exception ignored) {}
+        try {
+            if (connectivityManager != null && networkCallback != null) {
+                connectivityManager.unregisterNetworkCallback(networkCallback);
+            }
         } catch (Exception ignored) {}
     }
 
@@ -633,6 +750,18 @@ public class MonitoringService extends Service {
                 String packageName = intent.getStringExtra(AppAccessibilityService.EXTRA_PACKAGE_NAME);
                 if (packageName != null) {
                     checkForegroundApp(packageName);
+                }
+            }
+        }
+    }
+
+    private class AirplaneReceiver extends BroadcastReceiver {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (Intent.ACTION_AIRPLANE_MODE_CHANGED.equals(intent.getAction())) {
+                boolean on = intent.getBooleanExtra("state", false);
+                if (on) {
+                    enforceNetworkAndAirplaneGuard();
                 }
             }
         }

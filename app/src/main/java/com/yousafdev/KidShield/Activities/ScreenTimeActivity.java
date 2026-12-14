@@ -32,7 +32,7 @@ public class ScreenTimeActivity extends AppCompatActivity {
     private DatabaseReference childRef;
     private TextView totalUsageText;
     private EditText dailyLimitInput, downtimeStartInput, downtimeEndInput, parentPinInput;
-    private SwitchMaterial downtimeSwitch, uninstallSwitch;
+    private SwitchMaterial downtimeSwitch, uninstallSwitch, networkLockSwitch;
     private AppUsageAdapter usageAdapter;
     private final List<AppUsageEntry> usageList = new ArrayList<>();
     private boolean currentRemoteLock = false;
@@ -56,6 +56,7 @@ public class ScreenTimeActivity extends AppCompatActivity {
         parentPinInput = findViewById(R.id.editText_parent_pin);
         downtimeSwitch = findViewById(R.id.switch_downtime);
         uninstallSwitch = findViewById(R.id.switch_uninstall_protect);
+        networkLockSwitch = findViewById(R.id.switch_network_lock);
         Button saveBtn = findViewById(R.id.button_save_screen_time);
 
         RecyclerView rv = findViewById(R.id.recyclerView_app_usage);
@@ -87,6 +88,7 @@ public class ScreenTimeActivity extends AppCompatActivity {
                     downtimeStartInput.setText(rule.downtimeStart != null ? rule.downtimeStart : "22:00");
                     downtimeEndInput.setText(rule.downtimeEnd != null ? rule.downtimeEnd : "06:30");
                     uninstallSwitch.setChecked(rule.uninstallProtection);
+                    networkLockSwitch.setChecked(rule.networkLockEnabled);
                     currentRemoteLock = rule.remoteLockNow;
                 }
             }
@@ -135,7 +137,8 @@ public class ScreenTimeActivity extends AppCompatActivity {
                 start,
                 end,
                 currentRemoteLock,
-                uninstallSwitch.isChecked()
+                uninstallSwitch.isChecked(),
+                networkLockSwitch.isChecked()
         );
         childRef.child("screen_time_rules").setValue(rule);
 

@@ -4,6 +4,7 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
@@ -13,21 +14,26 @@ import com.yousafdev.KidShield.Utils.KidPrefs;
 
 public class PinLockActivity extends AppCompatActivity {
 
+    public static final String EXTRA_LOCK_REASON = "lock_reason";
+    private TextView reasonView;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_pin_lock);
 
+        reasonView = findViewById(R.id.textView_pin_reason);
         EditText pinInput = findViewById(R.id.editText_pin);
         Button verifyBtn = findViewById(R.id.button_verify_pin);
         Button homeBtn = findViewById(R.id.button_go_home);
 
+        applyReason(getIntent());
+
         verifyBtn.setOnClickListener(v -> {
             String entered = pinInput.getText().toString().trim();
             if (entered.equals(KidPrefs.getParentPin(this))) {
-                // Temporarily allow settings change for 30s
-                KidPrefs.setUninstallProtectionEnabled(this, false);
-                Toast.makeText(this, "Unlocked temporarily", Toast.LENGTH_SHORT).show();
+                KidPrefs.grantTemporaryPinBypass(this, 60_000L);
+                Toast.makeText(this, "Unlocked for 60 seconds", Toast.LENGTH_SHORT).show();
                 finish();
             } else {
                 Toast.makeText(this, "Incorrect Parent PIN", Toast.LENGTH_SHORT).show();
@@ -36,6 +42,22 @@ public class PinLockActivity extends AppCompatActivity {
         });
 
         homeBtn.setOnClickListener(v -> goHome());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        applyReason(intent);
+    }
+
+    private void applyReason(Intent intent) {
+        if (intent != null && reasonView != null) {
+            String reason = intent.getStringExtra(EXTRA_LOCK_REASON);
+            if (reason != null && !reason.isEmpty()) {
+                reasonView.setText(reason);
+            }
+        }
     }
 
     private void goHome() {
