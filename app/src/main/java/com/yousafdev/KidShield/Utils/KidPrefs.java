@@ -140,7 +140,7 @@ public final class KidPrefs {
      * current packages as the baseline instead of treating them as new,
      * otherwise every old app would get blocked by mistake.
      */
-    public static Set<String> getKnownPackages(Context ctx) {
+    public static HashSet<String> getKnownPackages(Context ctx) {
         if (!prefs(ctx).contains(KEY_KNOWN_PACKAGES)) return null;
         return new HashSet<>(prefs(ctx).getStringSet(KEY_KNOWN_PACKAGES, new HashSet<>()));
     }
