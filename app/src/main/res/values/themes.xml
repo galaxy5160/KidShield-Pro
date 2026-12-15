@@ -9,7 +9,7 @@
         <item name="colorOnSecondary">@color/white</item>
         <item name="colorSurface">@color/kidshield_card</item>
         <item name="colorOnSurface">@color/kidshield_ink</item>
-        <item name="colorBackground">@color/kidshield_bg</item>
+        <item name="android:colorBackground">@color/kidshield_bg</item>
         <item name="colorOnBackground">@color/kidshield_ink</item>
         <item name="colorOutline">@color/kidshield_outline</item>
         <item name="colorError">@color/kidshield_danger</item>

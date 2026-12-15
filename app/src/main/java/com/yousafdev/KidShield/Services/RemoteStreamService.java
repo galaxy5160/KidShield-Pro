@@ -185,7 +185,8 @@ public class RemoteStreamService extends Service {
         signalingRef.removeValue();
         final int generation = ++streamGeneration;
         // TURN config parent app se aata hai (turn_config: urls/username/
-        // credential + Cloudflare workerUrl/workerToken). Bina TURN ke sirf
+        // credential + Metered meteredApp/meteredApiKey + Cloudflare
+        // workerUrl/workerToken). Bina TURN ke sirf
         // STUN chalega, alag network par lag/fail ho sakta hai.
         userRef.child("turn_config").addListenerForSingleValueEvent(new ValueEventListener() {
             @Override public void onDataChange(@NonNull DataSnapshot snapshot) {
@@ -200,14 +201,18 @@ public class RemoteStreamService extends Service {
                     if (credential != null) b.setPassword(credential);
                     turnServers.add(b.createIceServer());
                 }
-                // Stream se pehle Cloudflare Worker se fresh ICE servers.
-                // Fail ho to khaali list — STUN/manual TURN se aage badho.
+                // Stream se pehle fresh ICE servers: pehle Metered (free),
+                // na mile to Cloudflare Worker. Fail ho to khaali list —
+                // STUN/manual TURN se aage badho.
                 String workerUrl = snapshot.child("workerUrl").getValue(String.class);
                 String workerToken = snapshot.child("workerToken").getValue(String.class);
-                CloudflareTurnHelper.fetchIceServers(workerUrl, workerToken, servers -> {
+                String meteredApp = snapshot.child("meteredApp").getValue(String.class);
+                String meteredApiKey = snapshot.child("meteredApiKey").getValue(String.class);
+                CloudflareTurnHelper.fetchCombinedIceServers(meteredApp, meteredApiKey,
+                        workerUrl, workerToken, (servers, source) -> {
                     if (generation != streamGeneration) return;
                     turnServers.addAll(servers);
-                    Log.d(TAG, "Cloudflare TURN servers: " + servers.size());
+                    Log.d(TAG, "TURN source=" + source + " servers=" + servers.size());
                     buildWebRtcSession(mode, screenData);
                 });
             }

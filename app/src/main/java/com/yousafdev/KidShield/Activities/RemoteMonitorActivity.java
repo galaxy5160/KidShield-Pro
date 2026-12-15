@@ -69,6 +69,8 @@ public class RemoteMonitorActivity extends AppCompatActivity {
     private String manualTurnCredential = "";
     private String workerUrl = "";
     private String workerToken = "";
+    private String meteredApp = "";
+    private String meteredApiKey = "";
     private int streamGeneration = 0;
     private boolean offerApplied = false;
     private final java.util.List<IceCandidate> pendingChildIce = new java.util.ArrayList<>();
@@ -153,6 +155,10 @@ public class RemoteMonitorActivity extends AppCompatActivity {
                 String wToken = snapshot.child("workerToken").getValue(String.class);
                 workerUrl = wUrl != null ? wUrl : "";
                 workerToken = wToken != null ? wToken : "";
+                String mApp = snapshot.child("meteredApp").getValue(String.class);
+                String mKey = snapshot.child("meteredApiKey").getValue(String.class);
+                meteredApp = mApp != null ? mApp : "";
+                meteredApiKey = mKey != null ? mKey : "";
                 if (urls != null && !urls.trim().isEmpty()) {
                     PeerConnection.IceServer.Builder b = PeerConnection.IceServer.builder(urls.trim());
                     if (username != null) b.setUsername(username);
@@ -178,6 +184,12 @@ public class RemoteMonitorActivity extends AppCompatActivity {
         pass.setHint("Password / credential");
         pass.setInputType(android.text.InputType.TYPE_CLASS_TEXT
                 | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        android.widget.EditText meteredAppField = new android.widget.EditText(this);
+        meteredAppField.setHint("Metered App Name (free, card nahi lagta)");
+        android.widget.EditText meteredKeyField = new android.widget.EditText(this);
+        meteredKeyField.setHint("Metered API Key");
+        meteredKeyField.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
         android.widget.EditText cfWorkerUrl = new android.widget.EditText(this);
         cfWorkerUrl.setHint("Cloudflare Worker URL (https://...workers.dev)");
         cfWorkerUrl.setInputType(android.text.InputType.TYPE_CLASS_TEXT
@@ -192,11 +204,14 @@ public class RemoteMonitorActivity extends AppCompatActivity {
         pass.setText(manualTurnCredential);
         cfWorkerUrl.setText(workerUrl);
         cfWorkerToken.setText(workerToken);
-        layout.addView(urls); layout.addView(user); layout.addView(pass);
+        meteredAppField.setText(meteredApp);
+        meteredKeyField.setText(meteredApiKey);
+        layout.addView(meteredAppField); layout.addView(meteredKeyField);
         layout.addView(cfWorkerUrl); layout.addView(cfWorkerToken);
+        layout.addView(urls); layout.addView(user); layout.addView(pass);
         new androidx.appcompat.app.AlertDialog.Builder(this)
                 .setTitle("TURN Server")
-                .setMessage("Alag-alag mobile network par kam lag ke liye TURN server chahiye. Cloudflare Worker URL + Access Token dalo (behtar), ya apne TURN server ka address, username aur password dalo. Sab khaali chhodo to sirf STUN chalega.")
+                .setMessage("Alag-alag mobile network par kam lag ke liye TURN server chahiye. Sabse aasan free jugaad: dashboard.metered.ca/signup par free account banao (card nahi lagta), TURN Server > Credentials me ek credential banao, uski API Key aur apna App Name yahan dalo. Ya Cloudflare Worker, ya apna TURN server dalo. Sab khaali chhodo to sirf STUN chalega.")
                 .setView(layout)
                 .setPositiveButton("Save", (d, w) -> {
                     Map<String, Object> cfg = new HashMap<>();
@@ -205,12 +220,16 @@ public class RemoteMonitorActivity extends AppCompatActivity {
                     cfg.put("credential", pass.getText().toString().trim());
                     cfg.put("workerUrl", cfWorkerUrl.getText().toString().trim());
                     cfg.put("workerToken", cfWorkerToken.getText().toString().trim());
+                    cfg.put("meteredApp", meteredAppField.getText().toString().trim());
+                    cfg.put("meteredApiKey", meteredKeyField.getText().toString().trim());
                     // Turant istemal ke liye local copy bhi update karo.
                     manualTurnUrls = (String) cfg.get("urls");
                     manualTurnUsername = (String) cfg.get("username");
                     manualTurnCredential = (String) cfg.get("credential");
                     workerUrl = (String) cfg.get("workerUrl");
                     workerToken = (String) cfg.get("workerToken");
+                    meteredApp = (String) cfg.get("meteredApp");
+                    meteredApiKey = (String) cfg.get("meteredApiKey");
                     childRef.child("turn_config").setValue(cfg);
                     loadTurnConfig();
                     statusText.setText("TURN settings save ho gayi");
@@ -249,15 +268,18 @@ public class RemoteMonitorActivity extends AppCompatActivity {
         // Taza turn_config padho (abhi-abhi save kiya ho sakta hai), phir Worker.
         loadTurnConfig(() -> {
             if (generation != streamGeneration || isFinishing() || isDestroyed()) return;
-            boolean workerSet = CloudflareTurnHelper.isConfigured(workerUrl, workerToken);
-            CloudflareTurnHelper.fetchIceServers(workerUrl, workerToken, servers -> {
+            boolean turnSet = CloudflareTurnHelper.isMeteredConfigured(meteredApp, meteredApiKey)
+                    || CloudflareTurnHelper.isConfigured(workerUrl, workerToken);
+            CloudflareTurnHelper.fetchCombinedIceServers(meteredApp, meteredApiKey,
+                    workerUrl, workerToken, (servers, source) -> {
                 if (generation != streamGeneration || isFinishing() || isDestroyed()) return;
                 workerServers.clear();
                 workerServers.addAll(servers);
-                if (workerSet) {
+                if (turnSet) {
                     statusText.setText(servers.isEmpty()
-                            ? "Cloudflare TURN nahi mila — STUN/manual TURN se koshish..."
-                            : "Cloudflare TURN taiyaar (" + servers.size() + " server) — Requesting " + action + "...");
+                            ? "TURN nahi mila — STUN/manual TURN se koshish..."
+                            : source + " TURN taiyaar (" + servers.size()
+                                    + " server) — Requesting " + action + "...");
                 }
                 proceedSendCommand(action, generation);
             });
