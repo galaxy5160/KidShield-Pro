@@ -98,17 +98,31 @@
 
         </LinearLayout>
 
+        <TextView
+            android:id="@+id/textView_accessibility_always_on"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:background="@drawable/bg_card"
+            android:padding="14dp"
+            android:text="Accessibility hamesha on rahe, iske liye KidShield ko battery optimization se bahar rakho (upar wala Battery card). Parent chahe to computer se ye ek command dekar khud-on wala mode bhi chalu kar sakta hai:\n\nadb shell pm grant com.yousafdev.KidShield android.permission.WRITE_SECURE_SETTINGS"
+            android:textColor="@color/kidshield_muted"
+            android:textSize="13sp"
+            app:layout_constraintEnd_toEndOf="parent"
+            app:layout_constraintStart_toStartOf="parent"
+            app:layout_constraintTop_toBottomOf="@id/linearLayout_permissions" />
+
         <com.google.android.material.button.MaterialButton
             android:id="@+id/button_finish_setup"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginTop="32dp"
+            android:layout_marginTop="24dp"
             android:enabled="false"
             android:text="Finish Setup"
             android:paddingVertical="14dp"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"
-            app:layout_constraintTop_toBottomOf="@id/linearLayout_permissions"/>
+            app:layout_constraintTop_toBottomOf="@id/textView_accessibility_always_on"/>
 
     </androidx.constraintlayout.widget.ConstraintLayout>
 </ScrollView>

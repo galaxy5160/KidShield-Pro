@@ -22,6 +22,8 @@ public final class KidPrefs {
     private static final String KEY_BLOCK_NEW_APPS = "block_new_apps";
     private static final String KEY_KNOWN_PACKAGES = "known_packages";
     private static final String KEY_LOW_BATTERY_ALERTED = "low_battery_alerted";
+    private static final String KEY_ACCESSIBILITY_ALERTED = "accessibility_alerted";
+    private static final String KEY_ACCESSIBILITY_WAS_ENABLED = "accessibility_was_enabled";
 
     private KidPrefs() {}
 
@@ -170,6 +172,24 @@ public final class KidPrefs {
 
     public static void setLowBatteryAlerted(Context ctx, boolean alerted) {
         prefs(ctx).edit().putBoolean(KEY_LOW_BATTERY_ALERTED, alerted).apply();
+    }
+
+    /** Accessibility watchdog hysteresis: ek band-hone par ek hi alert. */
+    public static boolean isAccessibilityAlerted(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_ACCESSIBILITY_ALERTED, false);
+    }
+
+    public static void setAccessibilityAlerted(Context ctx, boolean alerted) {
+        prefs(ctx).edit().putBoolean(KEY_ACCESSIBILITY_ALERTED, alerted).apply();
+    }
+
+    /** Setup ke dauraan (kabhi on hi nahi hua) watchdog alert na bheje. */
+    public static boolean wasAccessibilityEnabled(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_ACCESSIBILITY_WAS_ENABLED, false);
+    }
+
+    public static void setAccessibilityWasEnabled(Context ctx, boolean enabled) {
+        prefs(ctx).edit().putBoolean(KEY_ACCESSIBILITY_WAS_ENABLED, enabled).apply();
     }
 
     public static Boolean getLastZoneInside(Context ctx, String zoneId) {

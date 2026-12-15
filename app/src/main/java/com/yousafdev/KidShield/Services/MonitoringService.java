@@ -77,6 +77,8 @@ public class MonitoringService extends Service {
     private static final String TAG = "MonitoringService";
     public static final String CHANNEL_ID = "KidShieldServiceChannel";
     public static final int NOTIFICATION_ID = 1;
+    private static final String ALERT_CHANNEL_ID = "KidShieldAlertChannel";
+    private static final int ACCESSIBILITY_NOTIFICATION_ID = 2;
 
     public static final String ACTION_SYNC_DATA = "com.yousafdev.KidShield.ACTION_SYNC_DATA";
 
@@ -168,6 +170,10 @@ public class MonitoringService extends Service {
         } else {
             startForeground(NOTIFICATION_ID, notification);
         }
+
+        // Boot/service-start par bhi watchdog: band ho to turant pata chale,
+        // agle 15-minute sync ka intezaar na ho.
+        checkAccessibilityWatchdog();
 
         if (intent != null && ACTION_SYNC_DATA.equals(intent.getAction())) {
             performDataSync();
@@ -317,6 +323,9 @@ public class MonitoringService extends Service {
     private static final long HEAVY_SYNC_INTERVAL_MS = 6L * 60L * 60L * 1000L;
 
     private void performDataSync() {
+        // Accessibility watchdog har sync (15 min) par: OEM battery-kill ya
+        // crash ke baad service band pada na rahe.
+        checkAccessibilityWatchdog();
         // Light sync every 15 min: location, status, screen time.
         fetchAndUploadLocation();
         fetchAndUploadDeviceStatus();
@@ -635,6 +644,143 @@ public class MonitoringService extends Service {
         }
     }
 
+    /**
+     * Accessibility watchdog + self-heal.
+     * Band mile aur pehle kabhi on raha ho to: pehle WRITE_SECURE_SETTINGS
+     * (ADB se di gayi ho) se khud on karne ki koshish; na ho sake to parent
+     * ko ek HIGH alert (spam nahi — on hokar phir band hone par hi dobara)
+     * aur child phone par tap-karke-settings-kholo notification.
+     */
+    private void checkAccessibilityWatchdog() {
+        try {
+            if (isAccessibilityOn()) {
+                KidPrefs.setAccessibilityWasEnabled(this, true);
+                KidPrefs.setAccessibilityAlerted(this, false);
+                cancelAccessibilityNotification();
+                return;
+            }
+            if (!KidPrefs.wasAccessibilityEnabled(this)) {
+                // Setup abhi pura nahi hua, kabhi on hi nahi tha — shor mat karo.
+                return;
+            }
+            if (trySelfHealAccessibility()) {
+                Log.d(TAG, "Accessibility self-heal: khud on kar diya");
+                if (!KidPrefs.isAccessibilityAlerted(this)) {
+                    KidPrefs.setAccessibilityAlerted(this, true);
+                    AlertReporter.sendAlert("TAMPER", "Accessibility Khud On Kar Diya",
+                            "Accessibility band ho gaya tha, KidShield ne khud dobara on kar diya.",
+                            "INFO");
+                }
+                cancelAccessibilityNotification();
+                return;
+            }
+            if (!KidPrefs.isAccessibilityAlerted(this)) {
+                KidPrefs.setAccessibilityAlerted(this, true);
+                AlertReporter.sendAlert("TAMPER", "Accessibility Band Ho Gaya",
+                        "Child phone par KidShield Accessibility band hai. App blocker aur "
+                                + "uninstall/network guard kaam nahi kar rahe. Child phone par "
+                                + "notification tap karke dobara on karwayein.",
+                        "HIGH");
+            }
+            showAccessibilityNotification();
+        } catch (Exception e) {
+            Log.w(TAG, "Accessibility watchdog failed", e);
+        }
+    }
+
+    /** Apni service ENABLED_ACCESSIBILITY_SERVICES me hai ya nahi (exact match). */
+    private boolean isAccessibilityOn() {
+        try {
+            String enabled = Settings.Secure.getString(
+                    getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            if (enabled == null || enabled.isEmpty()) return false;
+            ComponentName mine = new ComponentName(this, AppAccessibilityService.class);
+            for (String part : enabled.split(":")) {
+                ComponentName cn = ComponentName.unflattenFromString(part.trim());
+                if (mine.equals(cn)) return true;
+            }
+            return false;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * WRITE_SECURE_SETTINGS mili ho (adb shell pm grant ... ) to apni
+     * service list me jodkar khud on karo. Permission na ho to chup-chaap
+     * false — crash bilkul nahi.
+     */
+    private boolean trySelfHealAccessibility() {
+        try {
+            if (checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                return false;
+            }
+            ComponentName mine = new ComponentName(this, AppAccessibilityService.class);
+            String flat = mine.flattenToString();
+            String enabled = Settings.Secure.getString(
+                    getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            StringBuilder sb = new StringBuilder();
+            if (enabled != null && !enabled.isEmpty()) {
+                for (String part : enabled.split(":")) {
+                    String p = part.trim();
+                    if (p.isEmpty() || p.equals(flat)) continue;
+                    if (sb.length() > 0) sb.append(':');
+                    sb.append(p);
+                }
+            }
+            if (sb.length() > 0) sb.append(':');
+            sb.append(flat);
+            boolean okList = Settings.Secure.putString(getContentResolver(),
+                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, sb.toString());
+            boolean okFlag = Settings.Secure.putInt(getContentResolver(),
+                    Settings.Secure.ACCESSIBILITY_ENABLED, 1);
+            return okList && okFlag && isAccessibilityOn();
+        } catch (Exception e) {
+            Log.w(TAG, "Accessibility self-heal skipped", e);
+            return false;
+        }
+    }
+
+    private void showAccessibilityNotification() {
+        try {
+            NotificationManager manager =
+                    (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (manager == null) return;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                NotificationChannel channel = new NotificationChannel(
+                        ALERT_CHANNEL_ID, "KidShield Alerts", NotificationManager.IMPORTANCE_HIGH);
+                manager.createNotificationChannel(channel);
+            }
+            Intent settingsIntent = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS);
+            settingsIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT
+                    | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                            ? PendingIntent.FLAG_IMMUTABLE : 0);
+            PendingIntent pendingIntent = PendingIntent.getActivity(
+                    this, ACCESSIBILITY_NOTIFICATION_ID, settingsIntent, flags);
+            Notification notification = new NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
+                    .setContentTitle("KidShield suraksha band hai")
+                    .setContentText("On karne ke liye tap karo, phir KidShield chuno aur on karo.")
+                    .setSmallIcon(R.drawable.ic_check)
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setOngoing(true)
+                    .setContentIntent(pendingIntent)
+                    .build();
+            manager.notify(ACCESSIBILITY_NOTIFICATION_ID, notification);
+        } catch (Exception e) {
+            Log.w(TAG, "Accessibility notification failed", e);
+        }
+    }
+
+    private void cancelAccessibilityNotification() {
+        try {
+            NotificationManager manager =
+                    (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (manager != null) manager.cancel(ACCESSIBILITY_NOTIFICATION_ID);
+        } catch (Exception ignored) {}
+    }
+
     private void listenForGeofences() {
         databaseReference.child("geofences").addValueEventListener(new ValueEventListener() {
             @Override
@@ -890,9 +1036,7 @@ public class MonitoringService extends Service {
         status.put("networkType", network);
         status.put("timestamp", System.currentTimeMillis());
         // Guard health heartbeat: parent can see which protection is off.
-        String enabledServices = Settings.Secure.getString(
-                getContentResolver(), Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
-        status.put("accessibilityOn", enabledServices != null && enabledServices.contains(getPackageName()));
+        status.put("accessibilityOn", isAccessibilityOn());
         DevicePolicyManager dpm = (DevicePolicyManager) getSystemService(Context.DEVICE_POLICY_SERVICE);
         ComponentName admin = new ComponentName(this, MyDeviceAdminReceiver.class);
         status.put("deviceAdminOn", dpm != null && dpm.isAdminActive(admin));

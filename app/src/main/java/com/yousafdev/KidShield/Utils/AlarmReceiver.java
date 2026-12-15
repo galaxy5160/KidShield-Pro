@@ -22,10 +22,14 @@ public class AlarmReceiver extends BroadcastReceiver {
         serviceIntent.setAction(MonitoringService.ACTION_SYNC_DATA);
 
         // Start the service correctly based on the Android version
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            context.startForegroundService(serviceIntent);
-        } else {
-            context.startService(serviceIntent);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(serviceIntent);
+            } else {
+                context.startService(serviceIntent);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "MonitoringService start from alarm failed", e);
         }
     }
 }

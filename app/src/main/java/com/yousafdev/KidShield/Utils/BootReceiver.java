@@ -22,20 +22,31 @@ public class BootReceiver extends BroadcastReceiver {
 
     @Override
     public void onReceive(Context context, Intent intent) {
-        if (Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) {
-            Log.d(TAG, "Boot completed. Starting services and alarms.");
+        String action = intent != null ? intent.getAction() : null;
+        boolean boot = Intent.ACTION_BOOT_COMPLETED.equals(action)
+                || "android.intent.action.QUICKBOOT_POWERON".equals(action)
+                || "com.htc.intent.action.QUICKBOOT_POWERON".equals(action)
+                // App update ke baad bhi MonitoringService (watchdog) wapas chale.
+                || Intent.ACTION_MY_PACKAGE_REPLACED.equals(action);
+        if (!boot) return;
+        Log.d(TAG, "Boot/update (" + action + "). Starting services and alarms.");
 
-            // 1. Start the main MonitoringService for app blocking
+        // 1. Start the main MonitoringService (app blocking + Accessibility watchdog)
+        try {
             Intent serviceIntent = new Intent(context, MonitoringService.class);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(serviceIntent);
             } else {
                 context.startService(serviceIntent);
             }
-
-            // 2. Schedule the periodic data sync using AlarmManager
-            scheduleDataSync(context);
+        } catch (Exception e) {
+            // Kuch OEM/Android version background FGS rok dete hain; alarm
+            // wala rasta phir bhi service ko jaga dega.
+            Log.w(TAG, "MonitoringService start failed, alarm will retry", e);
         }
+
+        // 2. Schedule the periodic data sync using AlarmManager
+        scheduleDataSync(context);
     }
 
     public static void scheduleDataSync(Context context) {

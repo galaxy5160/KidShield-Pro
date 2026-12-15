@@ -224,27 +224,51 @@ public class AppAccessibilityService extends AccessibilityService {
 
     @Override
     public void onInterrupt() {
-        Log.d(TAG, "Accessibility Service Interrupted");
+        try {
+            Log.d(TAG, "Accessibility Service Interrupted");
+        } catch (Exception ignored) {}
+    }
+
+    @Override
+    public boolean onUnbind(Intent intent) {
+        try {
+            Log.d(TAG, "Accessibility Service Unbound");
+        } catch (Exception ignored) {}
+        return super.onUnbind(intent);
+    }
+
+    @Override
+    public void onDestroy() {
+        try {
+            Log.d(TAG, "Accessibility Service Destroyed");
+        } catch (Exception ignored) {}
+        super.onDestroy();
     }
 
     @Override
     protected void onServiceConnected() {
-        super.onServiceConnected();
-        // Modify the XML-loaded info instead of replacing it. A fresh
-        // AccessibilityServiceInfo loses canRetrieveWindowContent, so
-        // getRootInActiveWindow() returned null and every guard was dead
-        // even though Settings showed the service as enabled.
-        AccessibilityServiceInfo info = getServiceInfo();
-        if (info != null) {
-            info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-                    | AccessibilityEvent.TYPE_VIEW_CLICKED;
-            info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC;
-            info.flags |= AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
-                    | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
-                    | AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
-            info.notificationTimeout = 200;
-            setServiceInfo(info);
+        try {
+            super.onServiceConnected();
+            // Modify the XML-loaded info instead of replacing it. A fresh
+            // AccessibilityServiceInfo loses canRetrieveWindowContent, so
+            // getRootInActiveWindow() returned null and every guard was dead
+            // even though Settings showed the service as enabled.
+            AccessibilityServiceInfo info = getServiceInfo();
+            if (info != null) {
+                info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
+                        | AccessibilityEvent.TYPE_VIEW_CLICKED;
+                info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC;
+                info.flags |= AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+                        | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
+                        | AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+                info.notificationTimeout = 200;
+                setServiceInfo(info);
+            }
+            Log.d(TAG, "Accessibility Service Connected");
+        } catch (Exception e) {
+            // Yahan crash = Android service ko "Not working" karke band kar
+            // deta hai. Kabhi crash mat hone do.
+            Log.e(TAG, "onServiceConnected failed", e);
         }
-        Log.d(TAG, "Accessibility Service Connected");
     }
 }
