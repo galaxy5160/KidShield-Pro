@@ -5,8 +5,12 @@ import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.Service;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.hardware.camera2.CameraAccessException;
+import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraManager;
 import android.media.projection.MediaProjection;
 import android.os.Build;
 import android.os.IBinder;
@@ -26,6 +30,7 @@ import com.google.firebase.database.FirebaseDatabase;
 import com.google.firebase.database.ValueEventListener;
 import com.yousafdev.KidShield.Activities.ScreenCapturePermissionActivity;
 import com.yousafdev.KidShield.R;
+import com.yousafdev.KidShield.Utils.CloudflareTurnHelper;
 
 import org.webrtc.AudioSource;
 import org.webrtc.AudioTrack;
@@ -73,6 +78,8 @@ public class RemoteStreamService extends Service {
     public static final String MODE_AUDIO_ONLY = "AUDIO_ONLY";
     public static final String MODE_SCREEN = "SCREEN_MIRROR";
     public static final String MODE_STOP = "STOP";
+    public static final String MODE_TORCH = "TORCH";
+    public static final String EXTRA_TORCH = "torch";
 
     private EglBase eglBase;
     private PeerConnectionFactory factory;
@@ -86,8 +93,12 @@ public class RemoteStreamService extends Service {
     private ValueEventListener answerListener;
     private ChildEventListener parentIceListener;
     private boolean answerApplied = false;
+    private String currentMode = null;
+    private boolean torchOn = false;
+    private String torchCameraId = null;
     private final List<IceCandidate> pendingParentIce = new ArrayList<>();
     private String quality = QUALITY_SMOOTH;
+    private int streamGeneration = 0;
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
@@ -98,6 +109,15 @@ public class RemoteStreamService extends Service {
         if (MODE_STOP.equals(mode)) {
             stopStreaming();
             stopSelf();
+            return START_NOT_STICKY;
+        }
+        if (MODE_TORCH.equals(mode)) {
+            // Stream chal raha ho tabhi torch; warna khali service mat rakho.
+            if (currentMode == null) {
+                stopSelf();
+                return START_NOT_STICKY;
+            }
+            setTorch(intent.getBooleanExtra(EXTRA_TORCH, false));
             return START_NOT_STICKY;
         }
 
@@ -163,10 +183,13 @@ public class RemoteStreamService extends Service {
         DatabaseReference userRef = FirebaseDatabase.getInstance().getReference("users").child(user.getUid());
         signalingRef = userRef.child("webrtc_signaling");
         signalingRef.removeValue();
-        // TURN config parent app se aata hai (turn_config: urls/username/credential).
-        // Bina TURN ke sirf STUN chalega, alag network par lag/fail ho sakta hai.
+        final int generation = ++streamGeneration;
+        // TURN config parent app se aata hai (turn_config: urls/username/
+        // credential + Cloudflare workerUrl/workerToken). Bina TURN ke sirf
+        // STUN chalega, alag network par lag/fail ho sakta hai.
         userRef.child("turn_config").addListenerForSingleValueEvent(new ValueEventListener() {
             @Override public void onDataChange(@NonNull DataSnapshot snapshot) {
+                if (generation != streamGeneration) return;
                 turnServers.clear();
                 String urls = snapshot.child("urls").getValue(String.class);
                 String username = snapshot.child("username").getValue(String.class);
@@ -177,15 +200,26 @@ public class RemoteStreamService extends Service {
                     if (credential != null) b.setPassword(credential);
                     turnServers.add(b.createIceServer());
                 }
-                buildWebRtcSession(mode, screenData);
+                // Stream se pehle Cloudflare Worker se fresh ICE servers.
+                // Fail ho to khaali list — STUN/manual TURN se aage badho.
+                String workerUrl = snapshot.child("workerUrl").getValue(String.class);
+                String workerToken = snapshot.child("workerToken").getValue(String.class);
+                CloudflareTurnHelper.fetchIceServers(workerUrl, workerToken, servers -> {
+                    if (generation != streamGeneration) return;
+                    turnServers.addAll(servers);
+                    Log.d(TAG, "Cloudflare TURN servers: " + servers.size());
+                    buildWebRtcSession(mode, screenData);
+                });
             }
             @Override public void onCancelled(@NonNull DatabaseError error) {
+                if (generation != streamGeneration) return;
                 buildWebRtcSession(mode, screenData);
             }
         });
     }
 
     private void buildWebRtcSession(String mode, @Nullable Intent screenData) {
+        currentMode = mode;
 
         eglBase = EglBase.create();
         PeerConnectionFactory.InitializationOptions initOpts =
@@ -400,7 +434,79 @@ public class RemoteStreamService extends Service {
         return null;
     }
 
+    /**
+     * Remote torch: sirf back camera stream ke dauraan.
+     * Dhyan: WebRTC Camera2 session khula hota hai, isliye kuch phones par
+     * CameraManager.setTorchMode "camera in use" bolkar fail ho sakta hai
+     * (sahi tareeka CaptureRequest FLASH_MODE_TORCH hai, jo WebRTC capturer
+     * bahar nahi deta). Fail ho to stream ko kuch nahi hota — bas torch nahi
+     * jalti aur haal Firebase data/torch_status me likh diya jata hai.
+     */
+    private void setTorch(boolean on) {
+        boolean ok = false;
+        if (MODE_CAMERA_BACK.equals(currentMode)) {
+            try {
+                CameraManager cm = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
+                if (cm != null) {
+                    if (torchCameraId == null) torchCameraId = findBackFlashCameraId(cm);
+                    if (torchCameraId != null) {
+                        cm.setTorchMode(torchCameraId, on);
+                        ok = true;
+                    }
+                }
+            } catch (CameraAccessException | IllegalArgumentException e) {
+                Log.w(TAG, "Torch set failed (camera busy?): " + e.getMessage());
+            } catch (Exception e) {
+                Log.w(TAG, "Torch set failed", e);
+            }
+        } else {
+            Log.w(TAG, "Torch ignored: back camera not streaming (mode=" + currentMode + ")");
+        }
+        torchOn = ok && on;
+        reportTorchStatus(on, ok);
+    }
+
+    @Nullable
+    private String findBackFlashCameraId(CameraManager cm) {
+        try {
+            for (String id : cm.getCameraIdList()) {
+                CameraCharacteristics cc = cm.getCameraCharacteristics(id);
+                Integer facing = cc.get(CameraCharacteristics.LENS_FACING);
+                Boolean flash = cc.get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
+                if (facing != null && facing == CameraCharacteristics.LENS_FACING_BACK
+                        && Boolean.TRUE.equals(flash)) {
+                    return id;
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Back flash camera lookup failed", e);
+        }
+        return null;
+    }
+
+    private void reportTorchStatus(boolean requested, boolean ok) {
+        try {
+            FirebaseUser user = FirebaseAuth.getInstance().getCurrentUser();
+            if (user == null) return;
+            Map<String, Object> status = new HashMap<>();
+            status.put("requestedOn", requested);
+            status.put("ok", ok);
+            status.put("timestamp", System.currentTimeMillis());
+            FirebaseDatabase.getInstance().getReference("users")
+                    .child(user.getUid()).child("data/torch_status").setValue(status);
+        } catch (Exception ignored) {}
+    }
+
     private void stopStreaming() {
+        streamGeneration++; // pending Worker fetch ka result ab bekaar hai
+        if (torchOn && torchCameraId != null) {
+            try {
+                CameraManager cm = (CameraManager) getSystemService(Context.CAMERA_SERVICE);
+                if (cm != null) cm.setTorchMode(torchCameraId, false);
+            } catch (Exception ignored) {}
+        }
+        torchOn = false;
+        currentMode = null;
         answerApplied = false;
         pendingParentIce.clear();
         try {

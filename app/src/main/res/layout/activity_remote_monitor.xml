@@ -2,7 +2,7 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/kidshield_background_dark"
+    android:background="@color/kidshield_bg"
     android:orientation="vertical"
     android:padding="16dp">
 
@@ -10,8 +10,8 @@
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:text="Remote Live Monitor"
-        android:textColor="@color/kidshield_text_primary"
-        android:textSize="22sp"
+        android:textColor="@color/kidshield_ink"
+        android:textSize="24sp"
         android:textStyle="bold" />
 
     <TextView
@@ -20,7 +20,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
         android:text="Idle - Select a monitoring mode below"
-        android:textColor="@color/kidshield_text_secondary"
+        android:textColor="@color/kidshield_muted"
         android:textSize="13sp" />
 
     <TextView
@@ -123,6 +123,14 @@
             android:layout_weight="1"
             android:text="Audio Only" />
     </LinearLayout>
+
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/button_torch"
+        style="@style/Widget.Material3.Button.OutlinedButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:text="Torch On/Off (sirf Back Camera me)" />
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/button_turn_settings"

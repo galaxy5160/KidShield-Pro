@@ -2,7 +2,7 @@
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/kidshield_background_dark"
+    android:background="@color/kidshield_bg"
     android:fillViewport="true">
 
     <LinearLayout
@@ -15,7 +15,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="Web &amp; Content Filtering"
-            android:textColor="@color/kidshield_text_primary"
+            android:textColor="@color/kidshield_ink"
             android:textSize="24sp"
             android:textStyle="bold" />
 
@@ -25,21 +25,21 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:text="Enable Safe Web Filter (DNS VPN)"
-            android:textColor="@color/kidshield_text_primary" />
+            android:textColor="@color/kidshield_ink" />
 
         <com.google.android.material.switchmaterial.SwitchMaterial
             android:id="@+id/switch_adult_filter"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="Block Adult &amp; Malware Sites (Cloudflare Family DNS)"
-            android:textColor="@color/kidshield_text_primary" />
+            android:textColor="@color/kidshield_ink" />
 
         <com.google.android.material.switchmaterial.SwitchMaterial
             android:id="@+id/switch_whitelist_only"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="Strict Whitelist-Only Mode"
-            android:textColor="@color/kidshield_text_primary" />
+            android:textColor="@color/kidshield_ink" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -53,11 +53,11 @@
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="6dp"
                 android:layout_weight="1"
-                android:background="@color/kidshield_surface_dark"
+                android:background="@drawable/bg_card"
                 android:hint="Domain (e.g. tiktok.com)"
                 android:padding="10dp"
-                android:textColor="@color/kidshield_text_primary"
-                android:textColorHint="@color/kidshield_text_secondary" />
+                android:textColor="@color/kidshield_ink"
+                android:textColorHint="@color/kidshield_muted" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/button_block_domain"
@@ -79,7 +79,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:text="Rules &amp; Browsing History (Tap rule to remove)"
-            android:textColor="@color/kidshield_text_secondary"
+            android:textColor="@color/kidshield_muted"
             android:textSize="15sp"
             android:textStyle="bold" />
 
@@ -95,7 +95,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:text="Recent Browsing History"
-            android:textColor="@color/kidshield_text_secondary"
+            android:textColor="@color/kidshield_muted"
             android:textSize="15sp"
             android:textStyle="bold" />
 

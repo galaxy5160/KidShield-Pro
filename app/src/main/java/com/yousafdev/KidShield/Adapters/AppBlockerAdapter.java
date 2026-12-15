@@ -33,6 +33,17 @@ public class AppBlockerAdapter extends RecyclerView.Adapter<AppBlockerAdapter.Vi
     public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
         AppInfo app = appList.get(position);
         holder.appName.setText(app.appName);
+        holder.alwaysAllowedBadge.setVisibility(app.isAlwaysAllowed ? View.VISIBLE : View.GONE);
+
+        // Long-press = Always Allowed on/off (Instant Block me bhi chalega).
+        holder.itemView.setOnLongClickListener(v -> {
+            app.isAlwaysAllowed = !app.isAlwaysAllowed;
+            holder.alwaysAllowedBadge.setVisibility(app.isAlwaysAllowed ? View.VISIBLE : View.GONE);
+            if (listener != null) {
+                listener.onAlwaysAllowedChanged(app.packageName, app.isAlwaysAllowed);
+            }
+            return true;
+        });
 
         holder.blockSwitch.setOnCheckedChangeListener(null);
         holder.blockSwitch.setChecked(app.isBlocked);
@@ -49,16 +60,19 @@ public class AppBlockerAdapter extends RecyclerView.Adapter<AppBlockerAdapter.Vi
 
     public static class ViewHolder extends RecyclerView.ViewHolder {
         TextView appName;
+        TextView alwaysAllowedBadge;
         SwitchMaterial blockSwitch;
         public ViewHolder(@NonNull View itemView) {
             super(itemView);
             appName = itemView.findViewById(R.id.textView_app_name);
+            alwaysAllowedBadge = itemView.findViewById(R.id.textView_always_allowed);
             blockSwitch = itemView.findViewById(R.id.switch_block_app);
         }
     }
 
     public interface OnAppBlockListener {
         void onAppBlockChanged(String packageName, boolean isBlocked);
+        void onAlwaysAllowedChanged(String packageName, boolean alwaysAllowed);
     }
 
     @SuppressLint("NotifyDataSetChanged")

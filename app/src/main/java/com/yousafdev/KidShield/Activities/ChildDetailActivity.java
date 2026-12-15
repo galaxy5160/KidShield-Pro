@@ -246,7 +246,7 @@ public class ChildDetailActivity extends AppCompatActivity {
                 if (!points.isEmpty()) {
                     Polyline line = new Polyline();
                     line.setPoints(points);
-                    line.getOutlinePaint().setColor(Color.parseColor("#4299E1"));
+                    line.getOutlinePaint().setColor(Color.parseColor("#1565C0"));
                     line.getOutlinePaint().setStrokeWidth(7f);
                     mapView.getOverlays().add(0, line);
                     mapView.invalidate();
@@ -277,7 +277,7 @@ public class ChildDetailActivity extends AppCompatActivity {
         chart.removeAllViews();
         TextView heading = new TextView(this);
         heading.setText(hindiUi ? "आज सबसे ज़्यादा इस्तेमाल हुए ऐप" : "Top apps today");
-        heading.setTextColor(Color.parseColor("#E2E8F0"));
+        heading.setTextColor(Color.parseColor("#16324F"));
         heading.setTextSize(15f);
         heading.setTypeface(null, android.graphics.Typeface.BOLD);
         chart.addView(heading);
@@ -288,7 +288,7 @@ public class ChildDetailActivity extends AppCompatActivity {
             if (shown++ >= 5) break;
             TextView label = new TextView(this);
             label.setText(e.appName + " — " + e.usageMinutes + " min");
-            label.setTextColor(Color.parseColor("#A0AEC0"));
+            label.setTextColor(Color.parseColor("#5B7186"));
             label.setTextSize(13f);
             label.setPadding(0, 8, 0, 2);
             chart.addView(label);
@@ -297,13 +297,13 @@ public class ChildDetailActivity extends AppCompatActivity {
             android.widget.LinearLayout.LayoutParams lp =
                     new android.widget.LinearLayout.LayoutParams(Math.max(24, width), 14);
             bar.setLayoutParams(lp);
-            bar.setBackgroundColor(Color.parseColor("#4299E1"));
+            bar.setBackgroundColor(Color.parseColor("#1565C0"));
             chart.addView(bar);
         }
         if (entries.isEmpty()) {
             TextView empty = new TextView(this);
             empty.setText(hindiUi ? "अभी कोई डेटा नहीं" : "No usage data yet");
-            empty.setTextColor(Color.parseColor("#A0AEC0"));
+            empty.setTextColor(Color.parseColor("#5B7186"));
             chart.addView(empty);
         }
     }

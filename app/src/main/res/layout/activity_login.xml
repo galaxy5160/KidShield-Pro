@@ -5,7 +5,7 @@
     android:id="@+id/main"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/kidshield_background_dark"
+    android:background="@color/kidshield_bg"
     android:padding="24dp"
     tools:context=".Activities.LoginActivity">
 
@@ -15,7 +15,7 @@
         android:layout_height="wrap_content"
         android:text="Welcome Back"
         android:textSize="32sp"
-        android:textColor="@color/kidshield_text_primary"
+        android:textColor="@color/kidshield_ink"
         android:textStyle="bold"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent"
@@ -25,13 +25,13 @@
 
     <com.google.android.material.textfield.TextInputLayout
         android:id="@+id/textInputLayout_email"
-        style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
+        style="@style/Widget.KidShield.TextInput"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:hint="Email"
-        android:textColorHint="@color/kidshield_text_secondary"
-        app:boxStrokeColor="@color/kidshield_blue_primary"
-        app:hintTextColor="@color/kidshield_blue_primary"
+        android:textColorHint="@color/kidshield_muted"
+        app:boxStrokeColor="@color/kidshield_primary"
+        app:hintTextColor="@color/kidshield_primary"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
@@ -43,32 +43,32 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:inputType="textEmailAddress"
-            android:textColor="@color/kidshield_text_primary" />
+            android:textColor="@color/kidshield_ink" />
 
     </com.google.android.material.textfield.TextInputLayout>
 
     <com.google.android.material.textfield.TextInputLayout
         android:id="@+id/textInputLayout_password"
-        style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
+        style="@style/Widget.KidShield.TextInput"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginTop="16dp"
         android:hint="Password"
-        android:textColorHint="@color/kidshield_text_secondary"
-        app:boxStrokeColor="@color/kidshield_blue_primary"
-        app:hintTextColor="@color/kidshield_blue_primary"
+        android:textColorHint="@color/kidshield_muted"
+        app:boxStrokeColor="@color/kidshield_primary"
+        app:hintTextColor="@color/kidshield_primary"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/textInputLayout_email"
         app:passwordToggleEnabled="true"
-        app:passwordToggleTint="@color/kidshield_text_secondary">
+        app:passwordToggleTint="@color/kidshield_muted">
 
         <com.google.android.material.textfield.TextInputEditText
             android:id="@+id/editText_password"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:inputType="textPassword"
-            android:textColor="@color/kidshield_text_primary" />
+            android:textColor="@color/kidshield_ink" />
 
     </com.google.android.material.textfield.TextInputLayout>
 
@@ -101,7 +101,7 @@
         android:layout_height="wrap_content"
         android:layout_marginBottom="16dp"
         android:text="Don't have an account? Register"
-        android:textColor="@color/kidshield_text_secondary"
+        android:textColor="@color/kidshield_muted"
         android:textSize="16sp"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"

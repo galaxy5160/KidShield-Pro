@@ -4,7 +4,7 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/kidshield_background_dark"
+    android:background="@color/kidshield_bg"
     android:fillViewport="true">
 
     <androidx.constraintlayout.widget.ConstraintLayout
@@ -18,7 +18,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:text="KidShield Setup"
-            android:textColor="@color/kidshield_text_primary"
+            android:textColor="@color/kidshield_ink"
             android:textSize="32sp"
             android:textStyle="bold"
             app:layout_constraintEnd_toEndOf="parent"
@@ -31,7 +31,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:text="Har card par Enable dabao. Jab card par “On — working” aa jaye, wo permission ho gayi. Accessibility sabse pehle on karo."
-            android:textColor="@color/kidshield_text_secondary"
+            android:textColor="@color/kidshield_muted"
             android:textSize="16sp"
             app:layout_constraintEnd_toEndOf="parent"
             app:layout_constraintStart_toStartOf="parent"

@@ -5,6 +5,7 @@ import android.media.AudioManager;
 import android.os.Bundle;
 import android.util.Log;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -18,6 +19,7 @@ import com.google.firebase.database.FirebaseDatabase;
 import com.google.firebase.database.ValueEventListener;
 import com.yousafdev.KidShield.R;
 import com.yousafdev.KidShield.Services.RemoteStreamService;
+import com.yousafdev.KidShield.Utils.CloudflareTurnHelper;
 
 import org.webrtc.AudioTrack;
 import org.webrtc.DataChannel;
@@ -57,8 +59,17 @@ public class RemoteMonitorActivity extends AppCompatActivity {
     private String quality = "AUTO";
     private String autoLevel = RemoteStreamService.QUALITY_BALANCED;
     private String currentMode = null;
+    private boolean torchOn = false;
     private long lastAutoChangeMs = 0L;
     private final java.util.List<PeerConnection.IceServer> turnServers = new java.util.ArrayList<>();
+    // Cloudflare Worker se har stream se pehle fresh ICE servers aate hain.
+    private final java.util.List<PeerConnection.IceServer> workerServers = new java.util.ArrayList<>();
+    private String manualTurnUrls = "";
+    private String manualTurnUsername = "";
+    private String manualTurnCredential = "";
+    private String workerUrl = "";
+    private String workerToken = "";
+    private int streamGeneration = 0;
     private boolean offerApplied = false;
     private final java.util.List<IceCandidate> pendingChildIce = new java.util.ArrayList<>();
     private final android.os.Handler statsHandler = new android.os.Handler(android.os.Looper.getMainLooper());
@@ -107,6 +118,7 @@ public class RemoteMonitorActivity extends AppCompatActivity {
         findViewById(R.id.button_back_camera).setOnClickListener(v -> sendCommand(RemoteStreamService.MODE_CAMERA_BACK));
         findViewById(R.id.button_screen_mirror).setOnClickListener(v -> sendCommand(RemoteStreamService.MODE_SCREEN));
         findViewById(R.id.button_one_way_audio).setOnClickListener(v -> sendCommand(RemoteStreamService.MODE_AUDIO_ONLY));
+        findViewById(R.id.button_torch).setOnClickListener(v -> toggleTorch());
         findViewById(R.id.button_stop_stream).setOnClickListener(v -> {
             sendCommand(RemoteStreamService.MODE_STOP);
             closePeer();
@@ -124,20 +136,34 @@ public class RemoteMonitorActivity extends AppCompatActivity {
     }
 
     private void loadTurnConfig() {
+        loadTurnConfig(null);
+    }
+
+    private void loadTurnConfig(@Nullable Runnable afterLoad) {
         childRef.child("turn_config").addListenerForSingleValueEvent(new ValueEventListener() {
             @Override public void onDataChange(@NonNull DataSnapshot snapshot) {
                 turnServers.clear();
                 String urls = snapshot.child("urls").getValue(String.class);
                 String username = snapshot.child("username").getValue(String.class);
                 String credential = snapshot.child("credential").getValue(String.class);
+                manualTurnUrls = urls != null ? urls : "";
+                manualTurnUsername = username != null ? username : "";
+                manualTurnCredential = credential != null ? credential : "";
+                String wUrl = snapshot.child("workerUrl").getValue(String.class);
+                String wToken = snapshot.child("workerToken").getValue(String.class);
+                workerUrl = wUrl != null ? wUrl : "";
+                workerToken = wToken != null ? wToken : "";
                 if (urls != null && !urls.trim().isEmpty()) {
                     PeerConnection.IceServer.Builder b = PeerConnection.IceServer.builder(urls.trim());
                     if (username != null) b.setUsername(username);
                     if (credential != null) b.setPassword(credential);
                     turnServers.add(b.createIceServer());
                 }
+                if (afterLoad != null) afterLoad.run();
             }
-            @Override public void onCancelled(@NonNull DatabaseError error) {}
+            @Override public void onCancelled(@NonNull DatabaseError error) {
+                if (afterLoad != null) afterLoad.run();
+            }
         });
     }
 
@@ -150,16 +176,41 @@ public class RemoteMonitorActivity extends AppCompatActivity {
         user.setHint("Username");
         android.widget.EditText pass = new android.widget.EditText(this);
         pass.setHint("Password / credential");
+        pass.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        android.widget.EditText cfWorkerUrl = new android.widget.EditText(this);
+        cfWorkerUrl.setHint("Cloudflare Worker URL (https://...workers.dev)");
+        cfWorkerUrl.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        android.widget.EditText cfWorkerToken = new android.widget.EditText(this);
+        cfWorkerToken.setHint("Cloudflare Access Token");
+        cfWorkerToken.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        // Pehle se save values dikhao taaki galti se khaali save na ho jaye.
+        urls.setText(manualTurnUrls);
+        user.setText(manualTurnUsername);
+        pass.setText(manualTurnCredential);
+        cfWorkerUrl.setText(workerUrl);
+        cfWorkerToken.setText(workerToken);
         layout.addView(urls); layout.addView(user); layout.addView(pass);
+        layout.addView(cfWorkerUrl); layout.addView(cfWorkerToken);
         new androidx.appcompat.app.AlertDialog.Builder(this)
                 .setTitle("TURN Server")
-                .setMessage("Alag-alag mobile network par kam lag ke liye TURN server chahiye. Apne TURN server ka address, username aur password dalo. Khaali chhodo to sirf STUN chalega.")
+                .setMessage("Alag-alag mobile network par kam lag ke liye TURN server chahiye. Cloudflare Worker URL + Access Token dalo (behtar), ya apne TURN server ka address, username aur password dalo. Sab khaali chhodo to sirf STUN chalega.")
                 .setView(layout)
                 .setPositiveButton("Save", (d, w) -> {
                     Map<String, Object> cfg = new HashMap<>();
                     cfg.put("urls", urls.getText().toString().trim());
                     cfg.put("username", user.getText().toString().trim());
                     cfg.put("credential", pass.getText().toString().trim());
+                    cfg.put("workerUrl", cfWorkerUrl.getText().toString().trim());
+                    cfg.put("workerToken", cfWorkerToken.getText().toString().trim());
+                    // Turant istemal ke liye local copy bhi update karo.
+                    manualTurnUrls = (String) cfg.get("urls");
+                    manualTurnUsername = (String) cfg.get("username");
+                    manualTurnCredential = (String) cfg.get("credential");
+                    workerUrl = (String) cfg.get("workerUrl");
+                    workerToken = (String) cfg.get("workerToken");
                     childRef.child("turn_config").setValue(cfg);
                     loadTurnConfig();
                     statusText.setText("TURN settings save ho gayi");
@@ -168,14 +219,54 @@ public class RemoteMonitorActivity extends AppCompatActivity {
                 .show();
     }
 
+    /** Torch sirf back camera stream me chalti hai. */
+    private void toggleTorch() {
+        if (!RemoteStreamService.MODE_CAMERA_BACK.equals(currentMode)) {
+            Toast.makeText(this, "Pehle Back Camera chalao — torch sirf usi me chalegi",
+                    Toast.LENGTH_SHORT).show();
+            return;
+        }
+        torchOn = !torchOn;
+        // Sirf torch node badlo; child side stream restart nahi karta.
+        childRef.child("remote_command").child("torch").setValue(torchOn);
+        statusText.setText(torchOn ? "Torch ON bheja" : "Torch OFF bheja");
+    }
+
     private void sendCommand(String action) {
         closePeer();
+        torchOn = false;
+        final int generation = ++streamGeneration;
         if (RemoteStreamService.MODE_STOP.equals(action)) {
+            currentMode = null;
+            workerServers.clear();
             childRef.child("remote_command").child("action").setValue(action);
             return;
         }
         statusText.setText("Requesting " + action + "...");
+        // Stream se pehle Cloudflare Worker se fresh ICE servers lao.
+        // Worker set nahi hai ya fail ho jaye to khaali list milegi aur
+        // purana STUN + manual TURN rasta bina ruke chalega.
+        // Taza turn_config padho (abhi-abhi save kiya ho sakta hai), phir Worker.
+        loadTurnConfig(() -> {
+            if (generation != streamGeneration || isFinishing() || isDestroyed()) return;
+            boolean workerSet = CloudflareTurnHelper.isConfigured(workerUrl, workerToken);
+            CloudflareTurnHelper.fetchIceServers(workerUrl, workerToken, servers -> {
+                if (generation != streamGeneration || isFinishing() || isDestroyed()) return;
+                workerServers.clear();
+                workerServers.addAll(servers);
+                if (workerSet) {
+                    statusText.setText(servers.isEmpty()
+                            ? "Cloudflare TURN nahi mila — STUN/manual TURN se koshish..."
+                            : "Cloudflare TURN taiyaar (" + servers.size() + " server) — Requesting " + action + "...");
+                }
+                proceedSendCommand(action, generation);
+            });
+        });
+    }
+
+    private void proceedSendCommand(String action, int generation) {
         signalingRef.removeValue((err, ref) -> {
+            if (generation != streamGeneration) return;
             Map<String, Object> cmd = new HashMap<>();
             cmd.put("action", action);
             cmd.put("quality", effectiveQuality());
@@ -259,6 +350,7 @@ public class RemoteMonitorActivity extends AppCompatActivity {
         iceServers.add(PeerConnection.IceServer.builder("stun:stun.l.google.com:19302").createIceServer());
         iceServers.add(PeerConnection.IceServer.builder("stun:stun1.l.google.com:19302").createIceServer());
         iceServers.addAll(turnServers);
+        iceServers.addAll(workerServers);
 
         PeerConnection.RTCConfiguration rtcConfig = new PeerConnection.RTCConfiguration(iceServers);
         rtcConfig.sdpSemantics = PeerConnection.SdpSemantics.UNIFIED_PLAN;

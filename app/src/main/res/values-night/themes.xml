@@ -1,7 +1,29 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <!-- Base application theme. -->
-    <style name="Base.Theme.KidShield" parent="Theme.Material3.DayNight.NoActionBar">
-        <!-- Customize your dark theme here. -->
-        <!-- <item name="colorPrimary">@color/my_dark_primary</item> -->
+    <!-- Night mode me bhi wahi light design (values/themes.xml wali Base theme).
+         Yahan khali override rakha hai taaki DayNight dark na ho jaye. -->
+    <style name="Base.Theme.KidShield" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/kidshield_primary</item>
+        <item name="colorOnPrimary">@color/white</item>
+        <item name="colorPrimaryContainer">@color/kidshield_primary_light</item>
+        <item name="colorOnPrimaryContainer">@color/kidshield_primary_dark</item>
+        <item name="colorSecondary">@color/kidshield_primary</item>
+        <item name="colorOnSecondary">@color/white</item>
+        <item name="colorSurface">@color/kidshield_card</item>
+        <item name="colorOnSurface">@color/kidshield_ink</item>
+        <item name="colorBackground">@color/kidshield_bg</item>
+        <item name="colorOnBackground">@color/kidshield_ink</item>
+        <item name="colorOutline">@color/kidshield_outline</item>
+        <item name="colorError">@color/kidshield_danger</item>
+        <item name="android:statusBarColor">@color/kidshield_primary_dark</item>
+        <item name="android:navigationBarColor">@color/kidshield_bg</item>
+        <item name="android:windowBackground">@color/kidshield_bg</item>
+        <item name="android:textColor">@color/kidshield_ink</item>
+        <item name="android:fontFamily">sans</item>
+        <item name="shapeAppearanceSmallComponent">@style/ShapeAppearance.KidShield.Small</item>
+        <item name="shapeAppearanceMediumComponent">@style/ShapeAppearance.KidShield.Medium</item>
+        <item name="shapeAppearanceLargeComponent">@style/ShapeAppearance.KidShield.Large</item>
+        <item name="materialButtonStyle">@style/Widget.KidShield.Button</item>
+        <item name="materialCardViewStyle">@style/Widget.KidShield.Card</item>
+        <item name="textInputStyle">@style/Widget.KidShield.TextInput</item>
     </style>
 </resources>

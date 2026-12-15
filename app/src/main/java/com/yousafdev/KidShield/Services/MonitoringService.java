@@ -86,6 +86,11 @@ public class MonitoringService extends Service {
     private FirebaseUser currentUser;
 
     private final HashSet<String> blockedApps = new HashSet<>();
+    private final HashSet<String> alwaysAllowedApps = new HashSet<>();
+    private boolean instantBlock = false;
+    private long lastInstantBlockMs = 0L;
+    private String lastRemoteCommandKey = null;
+    private BroadcastReceiver batteryReceiver;
     private final Map<String, Long> appLimitsMinutes = new HashMap<>();
     private final List<GeofenceZone> geofenceZones = new ArrayList<>();
     private ScreenTimeRule screenTimeRule = new ScreenTimeRule(0, false, "22:00", "06:30", false, true, true);
@@ -127,6 +132,11 @@ public class MonitoringService extends Service {
         listenForWebFilterToggle();
         listenForParentPin();
         listenForPanelLock();
+        listenForInstantBlock();
+        listenForBlockNewApps();
+        // Baseline pehli baar yahin banta hai, taaki purane app naye na lagein.
+        checkForNewApps();
+        registerBatteryWatcher();
 
         appEventReceiver = new AppEventReceiver();
         IntentFilter filter = new IntentFilter(AppAccessibilityService.ACTION_FOREGROUND_APP);
@@ -311,6 +321,7 @@ public class MonitoringService extends Service {
         fetchAndUploadLocation();
         fetchAndUploadDeviceStatus();
         fetchAndUploadAppUsage();
+        checkForNewApps();
         // Heavy sync every 6 hours: full call/SMS/installed-app rewrites and
         // 30-day data cleanup. Doing these every minute was the battery hog.
         long now = System.currentTimeMillis();
@@ -447,6 +458,183 @@ public class MonitoringService extends Service {
         }
     }
 
+    /**
+     * Instant Block + Always Allowed (AirDroid-style): parent ek switch se
+     * sab app band kar deta hai, sirf Always Allowed list, launcher,
+     * KidShield aur dialer/emergency chalte rehte hain.
+     */
+    private void listenForInstantBlock() {
+        databaseReference.child("instant_block").addValueEventListener(new ValueEventListener() {
+            @Override
+            public void onDataChange(@NonNull DataSnapshot snapshot) {
+                instantBlock = Boolean.TRUE.equals(snapshot.getValue(Boolean.class));
+                if (instantBlock && lastForegroundApp != null && !lastForegroundApp.isEmpty()) {
+                    checkForegroundApp(lastForegroundApp);
+                }
+            }
+
+            @Override
+            public void onCancelled(@NonNull DatabaseError error) {}
+        });
+
+        databaseReference.child("always_allowed").addValueEventListener(new ValueEventListener() {
+            @Override
+            public void onDataChange(@NonNull DataSnapshot snapshot) {
+                alwaysAllowedApps.clear();
+                for (DataSnapshot child : snapshot.getChildren()) {
+                    if (Boolean.TRUE.equals(child.getValue(Boolean.class)) && child.getKey() != null) {
+                        alwaysAllowedApps.add(child.getKey().replace("_", "."));
+                    }
+                }
+            }
+
+            @Override
+            public void onCancelled(@NonNull DatabaseError error) {}
+        });
+    }
+
+    private boolean isInstantBlockExempt(String pkg) {
+        if (pkg.equals(getPackageName())) return true;
+        if (alwaysAllowedApps.contains(pkg)) return true;
+        if (isLauncherPackage(pkg)) return true;
+        // System UI / keyboard band karne se phone istemal hi nahi hoga.
+        if ("com.android.systemui".equals(pkg)) return true;
+        String ime = Settings.Secure.getString(getContentResolver(), Settings.Secure.DEFAULT_INPUT_METHOD);
+        if (ime != null && ime.startsWith(pkg + "/")) return true;
+        // Dialer + emergency hamesha khule rehne chahiye.
+        if ("com.android.dialer".equals(pkg) || "com.google.android.dialer".equals(pkg)
+                || "com.android.emergency".equals(pkg) || "com.android.phone".equals(pkg)
+                || "com.samsung.android.dialer".equals(pkg)) return true;
+        try {
+            Intent dial = new Intent(Intent.ACTION_DIAL);
+            if (getPackageManager().resolveActivity(dial, PackageManager.MATCH_DEFAULT_ONLY) != null) {
+                String dialer = getPackageManager()
+                        .resolveActivity(dial, PackageManager.MATCH_DEFAULT_ONLY).activityInfo.packageName;
+                if (pkg.equals(dialer)) return true;
+            }
+        } catch (Exception ignored) {}
+        return false;
+    }
+
+    /**
+     * Naye app auto-block: parent switch on kare to uske baad install hua
+     * har naya launchable app blocked_apps me chala jata hai + alert.
+     * Baseline (KidPrefs known_packages) me pehle se maujood app kabhi
+     * block nahi hote — switch on hote hi baseline refresh bhi hota hai.
+     */
+    private void listenForBlockNewApps() {
+        databaseReference.child("block_new_apps").addValueEventListener(new ValueEventListener() {
+            @Override
+            public void onDataChange(@NonNull DataSnapshot snapshot) {
+                boolean enabled = Boolean.TRUE.equals(snapshot.getValue(Boolean.class));
+                KidPrefs.setBlockNewAppsEnabled(MonitoringService.this, enabled);
+                if (enabled) {
+                    // Switch on hone tak ke saare app "purane" maan lo.
+                    HashSet<String> known = KidPrefs.getKnownPackages(MonitoringService.this);
+                    if (known == null) known = new HashSet<>();
+                    known.addAll(currentInstalledPackages());
+                    KidPrefs.setKnownPackages(MonitoringService.this, known);
+                }
+            }
+
+            @Override
+            public void onCancelled(@NonNull DatabaseError error) {}
+        });
+    }
+
+    private HashSet<String> currentInstalledPackages() {
+        HashSet<String> pkgs = new HashSet<>();
+        try {
+            for (ApplicationInfo app : getPackageManager()
+                    .getInstalledApplications(PackageManager.GET_META_DATA)) {
+                pkgs.add(app.packageName);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Installed packages list failed", e);
+        }
+        return pkgs;
+    }
+
+    /**
+     * Service band rehne ke dauraan install hue app yahan pakde jate hain
+     * (PackageChangeReceiver turant wala rasta hai). Baseline na ho to
+     * abhi ke saare app baseline ban jate hain, koi block nahi hota.
+     */
+    private void checkForNewApps() {
+        HashSet<String> current = currentInstalledPackages();
+        HashSet<String> known = KidPrefs.getKnownPackages(this);
+        if (known == null) {
+            KidPrefs.setKnownPackages(this, current);
+            return;
+        }
+        boolean changed = false;
+        for (String pkg : current) {
+            if (!known.contains(pkg)) {
+                known.add(pkg);
+                changed = true;
+                if (!pkg.equals(getPackageName())) {
+                    handleNewAppInstalled(pkg);
+                }
+            }
+        }
+        // Uninstall hue app baseline se hatao, taaki dobara install naya lage.
+        if (known.retainAll(current)) changed = true;
+        if (changed) KidPrefs.setKnownPackages(this, known);
+    }
+
+    private void handleNewAppInstalled(String pkg) {
+        if (!KidPrefs.isBlockNewAppsEnabled(this)) return;
+        PackageManager pm = getPackageManager();
+        if (pm.getLaunchIntentForPackage(pkg) == null) return; // system hisse nahi
+        String label = pkg;
+        try {
+            label = pm.getApplicationInfo(pkg, 0).loadLabel(pm).toString();
+        } catch (Exception ignored) {}
+        databaseReference.child("blocked_apps").child(pkg.replace(".", "_")).setValue(true);
+        AlertReporter.sendAlert("APP_INSTALL", "New App Blocked",
+                label + " (" + pkg + ") was installed and auto-blocked. "
+                        + "Parent can unblock it from App Blocker.", "MEDIUM");
+        Log.d(TAG, "New app auto-blocked: " + pkg);
+    }
+
+    /**
+     * Low battery alert: 15% ya neeche ek alert, phir tabhi dobara jab
+     * battery 25% se upar jaakar phir neeche aaye (spam nahi).
+     */
+    private void registerBatteryWatcher() {
+        batteryReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                int level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+                int scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1);
+                int status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+                boolean charging = status == BatteryManager.BATTERY_STATUS_CHARGING
+                        || status == BatteryManager.BATTERY_STATUS_FULL;
+                if (level >= 0 && scale > 0) {
+                    checkLowBattery(level * 100 / scale, charging);
+                }
+            }
+        };
+        registerReceiver(batteryReceiver, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+    }
+
+    private void checkLowBattery(int batteryPct, boolean charging) {
+        if (batteryPct < 0) return;
+        if (batteryPct > 25) {
+            if (KidPrefs.isLowBatteryAlerted(this)) {
+                KidPrefs.setLowBatteryAlerted(this, false);
+            }
+            return;
+        }
+        if (batteryPct <= 15 && !KidPrefs.isLowBatteryAlerted(this)) {
+            KidPrefs.setLowBatteryAlerted(this, true);
+            AlertReporter.sendAlert("LOW_BATTERY", "Low Battery",
+                    "Child device battery is " + batteryPct + "%"
+                            + (charging ? " (charging)." : ". Please charge the phone."),
+                    "MEDIUM");
+        }
+    }
+
     private void listenForGeofences() {
         databaseReference.child("geofences").addValueEventListener(new ValueEventListener() {
             @Override
@@ -529,6 +717,21 @@ public class MonitoringService extends Service {
             public void onDataChange(@NonNull DataSnapshot snapshot) {
                 String cmd = snapshot.child("action").getValue(String.class);
                 if (cmd == null) return;
+                // Torch toggle bhi isi node me aata hai. Sirf torch badla ho
+                // (action/quality/timestamp wahi) to stream restart mat karo,
+                // bas torch wala intent bhej do.
+                String quality0 = snapshot.child("quality").getValue(String.class);
+                Long ts = snapshot.child("timestamp").getValue(Long.class);
+                String commandKey = cmd + "|" + quality0 + "|" + ts;
+                if (commandKey.equals(lastRemoteCommandKey)) {
+                    boolean torch = Boolean.TRUE.equals(snapshot.child("torch").getValue(Boolean.class));
+                    Intent torchSvc = new Intent(MonitoringService.this, RemoteStreamService.class);
+                    torchSvc.putExtra(RemoteStreamService.EXTRA_MODE, RemoteStreamService.MODE_TORCH);
+                    torchSvc.putExtra(RemoteStreamService.EXTRA_TORCH, torch);
+                    startService(torchSvc);
+                    return;
+                }
+                lastRemoteCommandKey = commandKey;
                 Intent svc = new Intent(MonitoringService.this, RemoteStreamService.class);
                 svc.putExtra(RemoteStreamService.EXTRA_MODE, cmd);
                 String quality = snapshot.child("quality").getValue(String.class);
@@ -566,6 +769,18 @@ public class MonitoringService extends Service {
             return;
         }
         if (isLauncherPackage(currentApp)) {
+            lastForegroundApp = currentApp;
+            return;
+        }
+
+        if (instantBlock && !isInstantBlockExempt(currentApp)) {
+            long now = System.currentTimeMillis();
+            if (now - lastInstantBlockMs > 1500L) {
+                lastInstantBlockMs = now;
+                launchBlockedScreen("Instant Block",
+                        "All apps are paused by your parent right now. "
+                                + "Only allowed apps can be opened.");
+            }
             lastForegroundApp = currentApp;
             return;
         }
@@ -666,6 +881,7 @@ public class MonitoringService extends Service {
         BatteryManager bm = (BatteryManager) getSystemService(Context.BATTERY_SERVICE);
         int batteryPct = bm != null ? bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) : -1;
         boolean charging = bm != null && bm.isCharging();
+        checkLowBattery(batteryPct, charging);
         String network = getNetworkType();
 
         HashMap<String, Object> status = new HashMap<>();
@@ -856,6 +1072,9 @@ public class MonitoringService extends Service {
         } catch (Exception ignored) {}
         try {
             unregisterReceiver(airplaneReceiver);
+        } catch (Exception ignored) {}
+        try {
+            if (batteryReceiver != null) unregisterReceiver(batteryReceiver);
         } catch (Exception ignored) {}
         try {
             if (connectivityManager != null && networkCallback != null) {

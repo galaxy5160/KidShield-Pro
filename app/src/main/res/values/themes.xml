@@ -1,17 +1,70 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <style name="Base.Theme.KidShield" parent="Theme.Material3.DayNight.NoActionBar">
-        <item name="colorPrimary">@color/kidshield_blue_primary</item>
-        <item name="colorPrimaryVariant">@color/kidshield_blue_primary</item>
+    <!-- Hamesha light theme: phone dark mode me ho tab bhi saaf light design -->
+    <style name="Base.Theme.KidShield" parent="Theme.Material3.Light.NoActionBar">
+        <item name="colorPrimary">@color/kidshield_primary</item>
         <item name="colorOnPrimary">@color/white</item>
-        <item name="colorSecondary">@color/kidshield_blue_primary</item>
-        <item name="colorSecondaryVariant">@color/kidshield_blue_primary</item>
-        <item name="colorOnSecondary">@color/black</item>
+        <item name="colorPrimaryContainer">@color/kidshield_primary_light</item>
+        <item name="colorOnPrimaryContainer">@color/kidshield_primary_dark</item>
+        <item name="colorSecondary">@color/kidshield_primary</item>
+        <item name="colorOnSecondary">@color/white</item>
+        <item name="colorSurface">@color/kidshield_card</item>
+        <item name="colorOnSurface">@color/kidshield_ink</item>
+        <item name="colorBackground">@color/kidshield_bg</item>
+        <item name="colorOnBackground">@color/kidshield_ink</item>
+        <item name="colorOutline">@color/kidshield_outline</item>
+        <item name="colorError">@color/kidshield_danger</item>
 
-        <item name="android:statusBarColor">@color/kidshield_background_dark</item>
+        <item name="android:statusBarColor">@color/kidshield_primary_dark</item>
+        <item name="android:navigationBarColor">@color/kidshield_bg</item>
+        <item name="android:windowBackground">@color/kidshield_bg</item>
+        <item name="android:textColor">@color/kidshield_ink</item>
+        <item name="android:fontFamily">sans</item>
 
-        <item name="android:windowBackground">@color/kidshield_background_dark</item>
-        <item name="android:textColor">@color/kidshield_text_primary</item>
+        <item name="shapeAppearanceSmallComponent">@style/ShapeAppearance.KidShield.Small</item>
+        <item name="shapeAppearanceMediumComponent">@style/ShapeAppearance.KidShield.Medium</item>
+        <item name="shapeAppearanceLargeComponent">@style/ShapeAppearance.KidShield.Large</item>
+        <item name="materialButtonStyle">@style/Widget.KidShield.Button</item>
+        <item name="materialCardViewStyle">@style/Widget.KidShield.Card</item>
+        <item name="textInputStyle">@style/Widget.KidShield.TextInput</item>
     </style>
 
     <style name="Theme.KidShield" parent="Base.Theme.KidShield" />
+
+    <style name="ShapeAppearance.KidShield.Small" parent="ShapeAppearance.Material3.SmallComponent">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">12dp</item>
+    </style>
+
+    <style name="ShapeAppearance.KidShield.Medium" parent="ShapeAppearance.Material3.MediumComponent">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">16dp</item>
+    </style>
+
+    <style name="ShapeAppearance.KidShield.Large" parent="ShapeAppearance.Material3.LargeComponent">
+        <item name="cornerFamily">rounded</item>
+        <item name="cornerSize">20dp</item>
+    </style>
+
+    <style name="Widget.KidShield.Button" parent="Widget.Material3.Button">
+        <item name="android:minHeight">52dp</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">16sp</item>
+        <item name="cornerRadius">14dp</item>
+    </style>
+
+    <style name="Widget.KidShield.Card" parent="Widget.Material3.CardView.Elevated">
+        <item name="cardBackgroundColor">@color/kidshield_card</item>
+        <item name="cardCornerRadius">16dp</item>
+        <item name="cardElevation">2dp</item>
+        <item name="strokeColor">@color/kidshield_outline</item>
+        <item name="strokeWidth">1dp</item>
+    </style>
+
+    <style name="Widget.KidShield.TextInput" parent="Widget.Material3.TextInputLayout.OutlinedBox">
+        <item name="boxBackgroundColor">@color/kidshield_card</item>
+        <item name="boxCornerRadiusTopStart">14dp</item>
+        <item name="boxCornerRadiusTopEnd">14dp</item>
+        <item name="boxCornerRadiusBottomStart">14dp</item>
+        <item name="boxCornerRadiusBottomEnd">14dp</item>
+    </style>
 </resources>

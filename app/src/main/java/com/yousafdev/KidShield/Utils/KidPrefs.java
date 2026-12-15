@@ -3,6 +3,9 @@ package com.yousafdev.KidShield.Utils;
 import android.content.Context;
 import android.content.SharedPreferences;
 
+import java.util.HashSet;
+import java.util.Set;
+
 public final class KidPrefs {
 
     private static final String PREFS = "kidshield_prefs";
@@ -16,6 +19,9 @@ public final class KidPrefs {
     private static final String KEY_PIN_FAILS = "pin_fail_count";
     private static final String KEY_PIN_LOCKED_UNTIL = "pin_locked_until";
     private static final String KEY_PANEL_LOCK = "panel_lock";
+    private static final String KEY_BLOCK_NEW_APPS = "block_new_apps";
+    private static final String KEY_KNOWN_PACKAGES = "known_packages";
+    private static final String KEY_LOW_BATTERY_ALERTED = "low_battery_alerted";
 
     private KidPrefs() {}
 
@@ -117,6 +123,53 @@ public final class KidPrefs {
 
     public static void setPanelLockEnabled(Context ctx, boolean enabled) {
         prefs(ctx).edit().putBoolean(KEY_PANEL_LOCK, enabled).apply();
+    }
+
+    /** Cached copy of the parent's block_new_apps switch (Firebase is source). */
+    public static boolean isBlockNewAppsEnabled(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_BLOCK_NEW_APPS, false);
+    }
+
+    public static void setBlockNewAppsEnabled(Context ctx, boolean enabled) {
+        prefs(ctx).edit().putBoolean(KEY_BLOCK_NEW_APPS, enabled).apply();
+    }
+
+    /**
+     * Baseline of packages already on the phone when auto-block first ran.
+     * Returns null when no baseline exists yet — caller must snapshot the
+     * current packages as the baseline instead of treating them as new,
+     * otherwise every old app would get blocked by mistake.
+     */
+    public static Set<String> getKnownPackages(Context ctx) {
+        if (!prefs(ctx).contains(KEY_KNOWN_PACKAGES)) return null;
+        return new HashSet<>(prefs(ctx).getStringSet(KEY_KNOWN_PACKAGES, new HashSet<>()));
+    }
+
+    public static void setKnownPackages(Context ctx, Set<String> packages) {
+        prefs(ctx).edit().putStringSet(KEY_KNOWN_PACKAGES, new HashSet<>(packages)).apply();
+    }
+
+    public static void addKnownPackage(Context ctx, String pkg) {
+        Set<String> known = getKnownPackages(ctx);
+        if (known == null) known = new HashSet<>();
+        known.add(pkg);
+        setKnownPackages(ctx, known);
+    }
+
+    public static void removeKnownPackage(Context ctx, String pkg) {
+        Set<String> known = getKnownPackages(ctx);
+        if (known == null) return;
+        known.remove(pkg);
+        setKnownPackages(ctx, known);
+    }
+
+    /** Low-battery alert hysteresis: one alert per drop, reset above 25%. */
+    public static boolean isLowBatteryAlerted(Context ctx) {
+        return prefs(ctx).getBoolean(KEY_LOW_BATTERY_ALERTED, false);
+    }
+
+    public static void setLowBatteryAlerted(Context ctx, boolean alerted) {
+        prefs(ctx).edit().putBoolean(KEY_LOW_BATTERY_ALERTED, alerted).apply();
     }
 
     public static Boolean getLastZoneInside(Context ctx, String zoneId) {

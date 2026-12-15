@@ -1,13 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="kidshield_background_dark">#1A202C</color>
-    <color name="kidshield_surface_dark">#2D3748</color>
-    <color name="kidshield_blue_primary">#4299E1</color>
-    <color name="kidshield_text_primary">#E2E8F0</color>
-    <color name="kidshield_text_secondary">#A0AEC0</color>
-    <color name="kidshield_danger">#E53E3E</color>
-    <color name="kidshield_success">#38A169</color>
-    <color name="kidshield_warning">#DD6B20</color>
+    <!-- Light clean design: halka neela background, safed card, gehra neela primary -->
+    <color name="kidshield_bg">#EAF3FE</color>
+    <color name="kidshield_card">#FFFFFF</color>
+    <color name="kidshield_primary">#1565C0</color>
+    <color name="kidshield_primary_dark">#0D47A1</color>
+    <color name="kidshield_primary_light">#D6E9FD</color>
+    <color name="kidshield_ink">#16324F</color>
+    <color name="kidshield_muted">#5B7186</color>
+    <color name="kidshield_outline">#D6E4F5</color>
+    <color name="kidshield_danger">#D32F2F</color>
+    <color name="kidshield_success">#2E7D32</color>
+    <color name="kidshield_warning">#E65100</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
 </resources>

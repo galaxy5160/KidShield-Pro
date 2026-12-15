@@ -4,7 +4,7 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/kidshield_background_dark"
+    android:background="@color/kidshield_bg"
     tools:context=".Activities.AppBlockerActivity">
 
     <TextView
@@ -14,34 +14,94 @@
         android:layout_marginStart="24dp"
         android:layout_marginTop="24dp"
         android:text="Installed Apps"
-        android:textColor="@color/kidshield_text_primary"
-        android:textSize="32sp"
+        android:textColor="@color/kidshield_ink"
+        android:textSize="30sp"
         android:textStyle="bold"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
+
+    <LinearLayout
+        android:id="@+id/layout_block_controls"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginTop="16dp"
+        android:background="@drawable/bg_card"
+        android:orientation="vertical"
+        android:padding="16dp"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/textView_app_blocker_title">
+
+        <com.google.android.material.switchmaterial.SwitchMaterial
+            android:id="@+id/switch_instant_block"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Instant Block — sab app band"
+            android:textColor="@color/kidshield_ink"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="On karte hi Always Allowed, Phone aur emergency ke alawa har app band ho jayega."
+            android:textColor="@color/kidshield_muted"
+            android:textSize="13sp" />
+
+        <com.google.android.material.switchmaterial.SwitchMaterial
+            android:id="@+id/switch_block_new_apps"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="14dp"
+            android:text="Naye app auto-block"
+            android:textColor="@color/kidshield_ink"
+            android:textSize="16sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:text="Naya app install hote hi band ho jayega. Purane app par asar nahi hoga."
+            android:textColor="@color/kidshield_muted"
+            android:textSize="13sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="★ Kisi app par long-press karo = Always Allowed on/off. Switch = app hamesha band."
+            android:textColor="@color/kidshield_primary"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+    </LinearLayout>
 
     <EditText
         android:id="@+id/editText_search"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginHorizontal="24dp"
-        android:layout_marginTop="16dp"
+        android:layout_marginHorizontal="16dp"
+        android:layout_marginTop="14dp"
         android:background="@drawable/search_bar_background"
         android:drawableStart="@android:drawable/ic_menu_search"
         android:drawablePadding="12dp"
         android:hint="Search for an app..."
-        android:padding="12dp"
-        android:textColor="@color/kidshield_text_primary"
-        android:textColorHint="@color/kidshield_text_secondary"
+        android:padding="14dp"
+        android:textColor="@color/kidshield_ink"
+        android:textColorHint="@color/kidshield_muted"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/textView_app_blocker_title" />
+        app:layout_constraintTop_toBottomOf="@id/layout_block_controls" />
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/recyclerView_apps"
         android:layout_width="0dp"
         android:layout_height="0dp"
-        android:layout_marginTop="16dp"
+        android:layout_marginTop="8dp"
+        android:clipToPadding="false"
+        android:paddingBottom="16dp"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"

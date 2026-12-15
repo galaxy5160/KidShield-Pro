@@ -2,7 +2,7 @@
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/kidshield_background_dark"
+    android:background="@color/kidshield_bg"
     android:fillViewport="true">
 
     <LinearLayout
@@ -15,7 +15,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="Alerts &amp; Social Notifications"
-            android:textColor="@color/kidshield_text_primary"
+            android:textColor="@color/kidshield_ink"
             android:textSize="24sp"
             android:textStyle="bold" />
 
@@ -31,11 +31,11 @@
                 android:layout_height="wrap_content"
                 android:layout_marginEnd="6dp"
                 android:layout_weight="1"
-                android:background="@color/kidshield_surface_dark"
+                android:background="@drawable/bg_card"
                 android:hint="Add keyword alert (e.g. bully)"
                 android:padding="10dp"
-                android:textColor="@color/kidshield_text_primary"
-                android:textColorHint="@color/kidshield_text_secondary" />
+                android:textColor="@color/kidshield_ink"
+                android:textColorHint="@color/kidshield_muted" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/button_add_keyword"
@@ -50,7 +50,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:text="Watchlist Keywords: default safety list"
-            android:textColor="@color/kidshield_text_secondary"
+            android:textColor="@color/kidshield_muted"
             android:textSize="13sp" />
 
         <TextView
@@ -58,7 +58,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:text="Safety &amp; Tamper Alerts"
-            android:textColor="@color/kidshield_text_secondary"
+            android:textColor="@color/kidshield_muted"
             android:textSize="16sp"
             android:textStyle="bold" />
 
@@ -74,7 +74,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
             android:text="Synced App Notifications"
-            android:textColor="@color/kidshield_text_secondary"
+            android:textColor="@color/kidshield_muted"
             android:textSize="16sp"
             android:textStyle="bold" />
 

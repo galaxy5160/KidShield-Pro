@@ -19,6 +19,7 @@ import com.google.firebase.database.FirebaseDatabase;
 import com.google.firebase.database.ValueEventListener;
 import com.yousafdev.KidShield.Adapters.AppBlockerAdapter;
 import com.yousafdev.KidShield.Models.AppInfo;
+import com.google.android.material.switchmaterial.SwitchMaterial;
 import com.yousafdev.KidShield.R;
 
 import java.util.ArrayList;
@@ -32,6 +33,10 @@ public class AppBlockerActivity extends AppCompatActivity implements AppBlockerA
     private AppBlockerAdapter adapter;
     private List<AppInfo> fullAppList; // Keep a copy of the full list for searching
     private Map<String, Boolean> blockedStatusMap;
+    private Map<String, Boolean> alwaysAllowedMap;
+    private SwitchMaterial instantBlockSwitch;
+    private SwitchMaterial blockNewAppsSwitch;
+    private boolean updatingSwitches = false;
     private ProgressBar progressBar;
     private EditText searchEditText;
     private DatabaseReference childRef;
@@ -57,6 +62,10 @@ public class AppBlockerActivity extends AppCompatActivity implements AppBlockerA
 
         fullAppList = new ArrayList<>();
         blockedStatusMap = new HashMap<>();
+        alwaysAllowedMap = new HashMap<>();
+        instantBlockSwitch = findViewById(R.id.switch_instant_block);
+        blockNewAppsSwitch = findViewById(R.id.switch_block_new_apps);
+        setupControlSwitches();
         // Pass a new empty list to the adapter, which we will update
         adapter = new AppBlockerAdapter(new ArrayList<>(), this);
         recyclerView.setAdapter(adapter);
@@ -75,6 +84,56 @@ public class AppBlockerActivity extends AppCompatActivity implements AppBlockerA
 
             @Override
             public void afterTextChanged(Editable s) {}
+        });
+    }
+
+    /** Instant Block + naye app auto-block ke parent switch. */
+    private void setupControlSwitches() {
+        instantBlockSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (updatingSwitches) return;
+            childRef.child("instant_block").setValue(isChecked);
+            Toast.makeText(this, isChecked
+                    ? "Instant Block ON — Always Allowed ke alawa sab app band"
+                    : "Instant Block OFF", Toast.LENGTH_SHORT).show();
+        });
+        blockNewAppsSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (updatingSwitches) return;
+            childRef.child("block_new_apps").setValue(isChecked);
+            Toast.makeText(this, isChecked
+                    ? "Naye app auto-block ON — naya app install hote hi band hoga"
+                    : "Naye app auto-block OFF", Toast.LENGTH_SHORT).show();
+        });
+        childRef.child("instant_block").addValueEventListener(new ValueEventListener() {
+            @Override public void onDataChange(@NonNull DataSnapshot snapshot) {
+                updatingSwitches = true;
+                instantBlockSwitch.setChecked(Boolean.TRUE.equals(snapshot.getValue(Boolean.class)));
+                updatingSwitches = false;
+            }
+            @Override public void onCancelled(@NonNull DatabaseError error) {}
+        });
+        childRef.child("block_new_apps").addValueEventListener(new ValueEventListener() {
+            @Override public void onDataChange(@NonNull DataSnapshot snapshot) {
+                updatingSwitches = true;
+                blockNewAppsSwitch.setChecked(Boolean.TRUE.equals(snapshot.getValue(Boolean.class)));
+                updatingSwitches = false;
+            }
+            @Override public void onCancelled(@NonNull DatabaseError error) {}
+        });
+        childRef.child("always_allowed").addValueEventListener(new ValueEventListener() {
+            @Override public void onDataChange(@NonNull DataSnapshot snapshot) {
+                alwaysAllowedMap.clear();
+                for (DataSnapshot child : snapshot.getChildren()) {
+                    if (child.getKey() != null) {
+                        alwaysAllowedMap.put(child.getKey().replace("_", "."),
+                                child.getValue(Boolean.class));
+                    }
+                }
+                for (AppInfo app : fullAppList) {
+                    app.isAlwaysAllowed = Boolean.TRUE.equals(alwaysAllowedMap.get(app.packageName));
+                }
+                filter(searchEditText.getText().toString());
+            }
+            @Override public void onCancelled(@NonNull DatabaseError error) {}
         });
     }
 
@@ -117,11 +176,11 @@ public class AppBlockerActivity extends AppCompatActivity implements AppBlockerA
                     if (app != null) {
                         Boolean isBlocked = blockedStatusMap.get(app.packageName);
                         app.isBlocked = (isBlocked != null && isBlocked);
+                        app.isAlwaysAllowed = Boolean.TRUE.equals(alwaysAllowedMap.get(app.packageName));
                         fullAppList.add(app);
                     }
                 }
-                // Initially, display the full list
-                adapter.filterList(fullAppList);
+                filter(searchEditText.getText().toString());
                 progressBar.setVisibility(View.GONE);
             }
             @Override public void onCancelled(@NonNull DatabaseError error) {
@@ -129,6 +188,21 @@ public class AppBlockerActivity extends AppCompatActivity implements AppBlockerA
                 Toast.makeText(AppBlockerActivity.this, "Failed to load apps.", Toast.LENGTH_SHORT).show();
             }
         });
+    }
+
+    @Override
+    public void onAlwaysAllowedChanged(String packageName, boolean alwaysAllowed) {
+        childRef.child("always_allowed").child(packageName.replace(".", "_")).setValue(alwaysAllowed);
+        alwaysAllowedMap.put(packageName, alwaysAllowed);
+        for (AppInfo app : fullAppList) {
+            if (app.packageName.equals(packageName)) {
+                app.isAlwaysAllowed = alwaysAllowed;
+                Toast.makeText(this, app.appName + (alwaysAllowed
+                        ? " — Always Allowed ON" : " — Always Allowed OFF"),
+                        Toast.LENGTH_SHORT).show();
+                break;
+            }
+        }
     }
 
     @Override

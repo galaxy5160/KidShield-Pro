@@ -3,7 +3,7 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/kidshield_background_dark"
+    android:background="@color/kidshield_bg"
     android:gravity="center_horizontal"
     android:orientation="vertical"
     android:padding="24dp"
@@ -15,14 +15,14 @@
         android:layout_marginTop="32dp"
         android:contentDescription="Protection active"
         android:src="@drawable/ic_check"
-        android:tint="@color/kidshield_blue_primary" />
+        android:tint="@color/kidshield_primary" />
 
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="24dp"
         android:text="Protection Active"
-        android:textColor="@color/kidshield_text_primary"
+        android:textColor="@color/kidshield_ink"
         android:textSize="28sp"
         android:textStyle="bold" />
 
@@ -32,7 +32,7 @@
         android:layout_marginTop="8dp"
         android:text="KidShield is running in the background to keep you safe. You can close this app now."
         android:textAlignment="center"
-        android:textColor="@color/kidshield_text_secondary"
+        android:textColor="@color/kidshield_muted"
         android:textSize="16sp" />
 
     <TextView
@@ -40,7 +40,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="40dp"
         android:text="Brightness"
-        android:textColor="@color/kidshield_text_primary"
+        android:textColor="@color/kidshield_ink"
         android:textSize="18sp"
         android:textStyle="bold" />
 
@@ -50,7 +50,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="4dp"
         android:text="Panel band ho to yahan se brightness kam-zyada karo."
-        android:textColor="@color/kidshield_text_secondary"
+        android:textColor="@color/kidshield_muted"
         android:textSize="14sp" />
 
     <SeekBar

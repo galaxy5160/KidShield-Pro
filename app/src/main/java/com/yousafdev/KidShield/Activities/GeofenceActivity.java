@@ -171,8 +171,8 @@ public class GeofenceActivity extends AppCompatActivity {
             GeoPoint center = new GeoPoint(z.latitude, z.longitude);
             Polygon circle = new Polygon(mapView);
             circle.setPoints(Polygon.pointsAsCircle(center, z.radiusMeters));
-            circle.getFillPaint().setColor(Color.argb(60, 66, 153, 225));
-            circle.getOutlinePaint().setColor(Color.parseColor("#4299E1"));
+            circle.getFillPaint().setColor(Color.argb(60, 21, 101, 192));
+            circle.getOutlinePaint().setColor(Color.parseColor("#1565C0"));
             circle.getOutlinePaint().setStrokeWidth(3f);
             mapView.getOverlays().add(circle);
 
